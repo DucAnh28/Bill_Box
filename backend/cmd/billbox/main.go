@@ -1,0 +1,72 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/DucAnh28/Bill_Box/backend/internal/config"
+	"github.com/DucAnh28/Bill_Box/backend/internal/db"
+	"github.com/DucAnh28/Bill_Box/backend/internal/httpapi"
+)
+
+func main() {
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("load config: %v", err)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	var store *db.Store
+	if cfg.DatabaseURL != "" {
+		dbCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		store, err = db.Open(dbCtx, cfg)
+		cancel()
+		if err != nil {
+			log.Fatalf("open database (schema=%s): %v", cfg.DBSchema, err)
+		}
+		defer store.Close()
+		log.Printf("billbox: connected to PostgreSQL schema=%s (simple_protocol=%v)", cfg.DBSchema, cfg.ShouldUseSimpleProtocol())
+	} else {
+		log.Printf("billbox: DATABASE_URL is empty; starting without live DB (schema=%s)", cfg.DBSchema)
+	}
+
+	router := httpapi.NewRouter(cfg, store)
+
+	srv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Printf("billbox: listening on %s", srv.Addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case <-ctx.Done():
+		log.Printf("billbox: shutdown signal received")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.Printf("billbox: graceful shutdown error: %v", err)
+		}
+	case err := <-errCh:
+		if err != nil {
+			log.Fatalf("billbox: server error: %v", err)
+		}
+	}
+}
