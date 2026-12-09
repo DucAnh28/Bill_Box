@@ -1,0 +1,15 @@
+# BillBox Architecture & Decision Wiki (`docs/wiki/index.md`)
+
+Chronological record of architectural decisions for BillBox. Every entry is dated and preserves the context and trade-offs evaluated at decision time.
+
+## Architecture Decision Records
+
+- [2026-12-09 — Go + React/Capacitor + Supabase Multi-Schema Stack](decisions/2026-12-09-stack-go-react-supabase.md) — Selected a pure-Go (`CGO_ENABLED=0`) single binary with embedded React 19/Vite/Capacitor SPA and Supabase PostgreSQL schema isolation (`billbox_test` / `billbox_prod`).
+- [2026-12-09 — Hybrid Client-WebP + 90-Day NVMe + Google Drive Storage](decisions/2026-12-09-hybrid-webp-drive-storage.md) — Selected client-side WebP compression paired with a 90-day HomeServer NVMe hot cache and `gog drive` cold archival.
+- [2026-12-09 — Strict 2-Machine Boundary (Windows Laptop vs HomeServer)](decisions/2026-12-09-machine-boundary-laptop-homeserver.md) — Separated Windows Laptop dev/Android APK builds from HomeServer production Docker runtime.
+
+## Related Reference Docs
+
+- [Product & Technical Specification](../SPEC.md) — User stories, PostgreSQL DDL, REST API contracts, AI JSON schema, and testing seams.
+- [Android Debug Guide](../ANDROID_DEBUG_GUIDE.md) — Laptop-only APK build workflow and API endpoint switching.
+- [HomeServer Deployment Guide](../DEPLOYMENT_HOMESERVER.md) — Production Docker Compose, `9router`, `gog`, and Cloudflare Zero Trust Tunnel setup.
