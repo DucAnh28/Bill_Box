@@ -1,8 +1,20 @@
 import { useState, type FormEvent } from 'react';
 import type { AuthResponse, HealthResponse } from '../types/api';
-import { acceptInvite, ApiError, login } from '../lib/api';
+import {
+  acceptInvite,
+  ApiError,
+  getApiBaseUrl,
+  getHealth,
+  login,
+  setApiBaseUrl,
+} from '../lib/api';
+import {
+  DEFAULT_NATIVE_API_BASE_URL,
+  isNativeAndroid,
+  USB_DEBUG_API_BASE_URL,
+} from '../lib/mobile';
 import { PiggyBi } from '../components/PiggyBi';
-import { AlertIcon, CheckIcon, LockIcon } from '../components/Icons';
+import { AlertIcon, CheckIcon, LockIcon, RefreshIcon, ServerIcon } from '../components/Icons';
 
 export type AuthMode = 'login' | 'invite';
 
@@ -11,6 +23,7 @@ interface AuthPageProps {
   initialInviteToken: string;
   sessionNotice: string | null;
   health: HealthResponse | null;
+  onHealthUpdate?: (health: HealthResponse) => void;
   onAuthenticated: (session: AuthResponse) => void;
 }
 
@@ -19,9 +32,20 @@ export function AuthPage({
   initialInviteToken,
   sessionNotice,
   health,
+  onHealthUpdate,
   onAuthenticated,
 }: AuthPageProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
+  const nativeAndroid = isNativeAndroid();
+
+  // Server URL config state (auto-open on native Android, collapsible on Web)
+  const [serverOpen, setServerOpen] = useState<boolean>(() => nativeAndroid);
+  const [serverUrlInput, setServerUrlInput] = useState<string>(() => getApiBaseUrl());
+  const [checkingServer, setCheckingServer] = useState<boolean>(false);
+  const [serverStatus, setServerStatus] = useState<{
+    kind: 'ok' | 'error';
+    text: string;
+  } | null>(null);
 
   // Login fields
   const [email, setEmail] = useState('');
@@ -102,6 +126,42 @@ export function AuthPage({
   const switchMode = (next: AuthMode) => {
     setMode(next);
     setErrorMessage(null);
+  };
+
+  const applyServerBaseUrl = async (rawUrl: string) => {
+    const trimmed = rawUrl.trim().replace(/\/+$/, '');
+    if (trimmed && !/^https?:\/\/[^/\s]+/i.test(trimmed)) {
+      setServerStatus({
+        kind: 'error',
+        text: 'Địa chỉ máy chủ cần bắt đầu bằng http:// hoặc https://',
+      });
+      return;
+    }
+
+    setApiBaseUrl(trimmed);
+    setServerUrlInput(getApiBaseUrl());
+    setCheckingServer(true);
+    setServerStatus(null);
+    try {
+      const resp = await getHealth();
+      onHealthUpdate?.(resp);
+      setServerStatus({
+        kind: 'ok',
+        text: resp.dbConnected
+          ? `Kết nối thành công tới ${resp.app} (${resp.dbSchema}).`
+          : `Máy chủ phản hồi (${resp.app}) nhưng DB chưa sẵn sàng.`,
+      });
+    } catch (err) {
+      setServerStatus({
+        kind: 'error',
+        text:
+          err instanceof ApiError
+            ? err.message
+            : 'Không kết nối được tới máy chủ BillBox. Kiểm tra lại địa chỉ hoặc mạng.',
+      });
+    } finally {
+      setCheckingServer(false);
+    }
   };
 
   return (
@@ -304,6 +364,106 @@ export function AuthPage({
                   Quay lại đăng nhập
                 </button>
               </>
+            )}
+          </div>
+          {/* Server Base URL Configuration */}
+          <div className="mt-4 border-t border-[#F1E1D0] pt-4">
+            <button
+              type="button"
+              onClick={() => setServerOpen((prev) => !prev)}
+              aria-expanded={serverOpen}
+              className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-[12px] bg-[#FFF2E4] px-3.5 py-2 text-left text-[13.5px] font-bold text-[#44335A] transition hover:bg-[#FFEEDE] cursor-pointer"
+            >
+              <span className="inline-flex min-w-0 items-center gap-2">
+                <ServerIcon size={15} className="shrink-0 text-[#C23C26]" />
+                <span className="truncate">Cấu hình địa chỉ máy chủ</span>
+              </span>
+              <span className="shrink-0 text-[12px] font-semibold text-[#5C4A6B]">
+                {serverOpen ? 'Thu gọn' : 'Mở'}
+              </span>
+            </button>
+
+            {serverOpen && (
+              <div className="mt-3 flex flex-col gap-2.5 rounded-[14px] border border-[#F1E1D0] bg-[#FFF7EC]/75 p-3.5">
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={checkingServer}
+                    onClick={() => void applyServerBaseUrl(DEFAULT_NATIVE_API_BASE_URL)}
+                    className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
+                      serverUrlInput === DEFAULT_NATIVE_API_BASE_URL
+                        ? 'bg-[#C23C26] text-[#FFFFFF]'
+                        : 'border border-[#E3C9AE] bg-[#FFFFFF] text-[#44335A] hover:bg-[#FFF2E4]'
+                    }`}
+                  >
+                    HomeServer (HTTPS)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={checkingServer}
+                    onClick={() => void applyServerBaseUrl(USB_DEBUG_API_BASE_URL)}
+                    className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
+                      serverUrlInput === USB_DEBUG_API_BASE_URL
+                        ? 'bg-[#C23C26] text-[#FFFFFF]'
+                        : 'border border-[#E3C9AE] bg-[#FFFFFF] text-[#44335A] hover:bg-[#FFF2E4]'
+                    }`}
+                  >
+                    USB Debug (127.0.0.1:8095)
+                  </button>
+                  {!nativeAndroid && (
+                    <button
+                      type="button"
+                      disabled={checkingServer}
+                      onClick={() => void applyServerBaseUrl('')}
+                      className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
+                        serverUrlInput === ''
+                          ? 'bg-[#C23C26] text-[#FFFFFF]'
+                          : 'border border-[#E3C9AE] bg-[#FFFFFF] text-[#44335A] hover:bg-[#FFF2E4]'
+                      }`}
+                    >
+                      Cùng tên miền
+                    </button>
+                  )}
+                </div>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[12.5px] font-semibold text-[#44335A]">
+                    URL máy chủ tùy chỉnh
+                  </span>
+                  <input
+                    type="url"
+                    inputMode="url"
+                    placeholder={DEFAULT_NATIVE_API_BASE_URL}
+                    value={serverUrlInput}
+                    onChange={(e) => setServerUrlInput(e.target.value)}
+                    disabled={checkingServer}
+                    className="bb-input py-2 text-[14px]"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  disabled={checkingServer}
+                  onClick={() => void applyServerBaseUrl(serverUrlInput)}
+                  className="bb-btn-secondary min-h-[40px] w-full px-4 py-2 text-[13.5px]"
+                >
+                  <RefreshIcon size={14} />
+                  <span>{checkingServer ? 'Đang kiểm tra kết nối...' : 'Lưu & kiểm tra kết nối'}</span>
+                </button>
+
+                {serverStatus && (
+                  <p
+                    role="status"
+                    className={`rounded-[10px] px-3 py-2 text-[12.5px] font-semibold ${
+                      serverStatus.kind === 'ok'
+                        ? 'bg-[#D6F2E5] text-[#0D6B4A]'
+                        : 'bg-[#FFE1E8] text-[#B8264A]'
+                    }`}
+                  >
+                    {serverStatus.text}
+                  </p>
+                )}
+              </div>
             )}
           </div>
         </section>

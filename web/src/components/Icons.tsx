@@ -290,3 +290,33 @@ export function ClockIcon({ size = 16, className }: IconProps) {
     </svg>
   );
 }
+
+export function BellIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path
+        d="M18 15.5H6l1.4-1.8A4 4 0 008.2 11V9.5a3.8 3.8 0 117.6 0V11c0 1 .3 2 .8 2.7L18 15.5z"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M10 18.5a2 2 0 004 0"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function ServerIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <rect x="4" y="4.5" width="16" height="6" rx="2" stroke="currentColor" strokeWidth="1.8" />
+      <rect x="4" y="13.5" width="16" height="6" rx="2" stroke="currentColor" strokeWidth="1.8" />
+      <circle cx="8" cy="7.5" r="1" fill="currentColor" />
+      <circle cx="8" cy="16.5" r="1" fill="currentColor" />
+    </svg>
+  );
+}
