@@ -36,3 +36,7 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
+/.openidea/
+
+# graphify knowledge-graph output (rebuilt by git hook; never commit)
+graphify-out/
