@@ -16,6 +16,8 @@ import (
 	"github.com/DucAnh28/Bill_Box/backend/internal/httpapi"
 	"github.com/DucAnh28/Bill_Box/backend/internal/ledger"
 	"github.com/DucAnh28/Bill_Box/backend/internal/mailer"
+	"github.com/DucAnh28/Bill_Box/backend/internal/receipt"
+	"github.com/DucAnh28/Bill_Box/backend/internal/storage"
 )
 
 func main() {
@@ -30,6 +32,7 @@ func main() {
 	var store *db.Store
 	var authSvc *auth.Service
 	var ledgerSvc *ledger.Service
+	var receiptSvc *receipt.Service
 	if cfg.DatabaseURL != "" {
 		tokenMgr, err := auth.NewTokenManager(cfg.JWTSecret, time.Duration(cfg.JWTTTLHours)*time.Hour)
 		if err != nil {
@@ -50,6 +53,26 @@ func main() {
 		authSvc = auth.NewService(authRepo, tokenMgr, inviteMailer, cfg.AppBaseURL)
 		ledgerSvc = ledger.NewService(db.NewLedgerRepo(store))
 
+		localStore := storage.NewLocalFileStore(cfg.UploadDir)
+		var driveSyncer storage.DriveSyncer
+		if storage.IsGogAvailable(cfg.GogBin) {
+			driveSyncer = storage.NewGogDriveSyncer(cfg.GogBin, cfg.GDriveRootFolder)
+			log.Printf("billbox: gog drive cold-storage sync enabled (root=%s, hot_retention_days=%d)", cfg.GDriveRootFolder, cfg.HotRetentionDays)
+		} else {
+			log.Printf("billbox: gog binary %q not found in PATH; keeping receipts local without Drive sync", cfg.GogBin)
+		}
+
+		receiptRepo := db.NewReceiptRepo(store)
+		aiProvider := receipt.NewNineRouterProvider(cfg.AIBaseURL, cfg.AIModel, cfg.AIAPIKey, nil)
+		receiptWorker := receipt.NewWorker(receiptRepo, localStore, driveSyncer, aiProvider)
+		receiptSvc = receipt.NewService(receiptRepo, localStore, driveSyncer, receipt.WithWorkerNotifier(receiptWorker.Notify))
+
+		go receiptWorker.Run(ctx, 2*time.Second)
+		if driveSyncer != nil {
+			retentionSyncer := storage.NewRetentionSyncer(receiptRepo, localStore, driveSyncer, cfg.HotRetentionDays)
+			go retentionSyncer.Run(ctx, 15*time.Minute)
+		}
+
 		if cfg.SeedAdminEmail != "" && cfg.SeedAdminPassword != "" {
 			seedCtx, seedCancel := context.WithTimeout(ctx, 15*time.Second)
 			err := authSvc.EnsureBootstrapAdmin(seedCtx, cfg.SeedAdminEmail, cfg.SeedAdminName, cfg.SeedAdminPassword)
@@ -69,6 +92,7 @@ func main() {
 		DBHealth: store,
 		Auth:     authSvc,
 		Ledger:   ledgerSvc,
+		Receipts: receiptSvc,
 	})
 
 	srv := &http.Server{

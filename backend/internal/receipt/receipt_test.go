@@ -1,0 +1,480 @@
+package receipt
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/DucAnh28/Bill_Box/backend/internal/domain"
+	"github.com/DucAnh28/Bill_Box/backend/internal/storage"
+	"github.com/google/uuid"
+)
+
+func testWebPBytes() []byte {
+	return []byte{'R', 'I', 'F', 'F', 0x10, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' ', 0x04, 0x00, 0x00, 0x00}
+}
+
+func TestParseAndValidateExtraction(t *testing.T) {
+	fallbackTime := time.Date(2026, 12, 10, 8, 30, 0, 0, time.UTC)
+
+	t.Run("valid json", func(t *testing.T) {
+		raw := `{"type":"expense","amount_vnd":65000,"category_hint":"Ăn uống","merchant_or_counterparty":"Highlands Coffee","occurred_at":"2026-12-09T09:15:00+07:00","note":"Cà phê sáng","confidence":0.94}`
+		res, rawJSON, err := ParseExtractionJSON(raw)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		finalized, occurred, err := ValidateAndFinalizeExtraction(res, fallbackTime)
+		if err != nil {
+			t.Fatalf("ValidateAndFinalizeExtraction failed: %v", err)
+		}
+		if finalized.Type != domain.TransactionTypeExpense || finalized.AmountVND != 65000 || finalized.Confidence != 0.94 {
+			t.Fatalf("unexpected finalized result: %+v", finalized)
+		}
+		if occurred.Format(time.RFC3339) != "2026-12-09T02:15:00Z" {
+			t.Fatalf("unexpected UTC occurredAt: %s", occurred.Format(time.RFC3339))
+		}
+		if !json.Valid(rawJSON) {
+			t.Fatalf("expected valid rawJSON, got %s", string(rawJSON))
+		}
+	})
+
+	t.Run("markdown code fence json", func(t *testing.T) {
+		raw := "```json\n{\"type\":\"income\",\"amount_vnd\":15000000,\"category_hint\":\"Lương\",\"merchant_or_counterparty\":\"ACME\",\"occurred_at\":\"2026-12-05T10:00:00+07:00\",\"note\":\"Lương T12\",\"confidence\":0.98}\n```"
+		res, _, err := ParseExtractionJSON(raw)
+		if err != nil {
+			t.Fatalf("code fence parse failed: %v", err)
+		}
+		if res.Type != domain.TransactionTypeIncome || res.AmountVND != 15000000 {
+			t.Fatalf("unexpected fenced result: %+v", res)
+		}
+	})
+
+	t.Run("missing occurred_at falls back to upload timestamp and lowers confidence", func(t *testing.T) {
+		raw := `{"type":"expense","amount_vnd":45000,"category_hint":"Ăn uống","merchant_or_counterparty":"Bún Bò","occurred_at":"","note":"","confidence":0.9}`
+		res, _, err := ParseExtractionJSON(raw)
+		if err != nil {
+			t.Fatalf("ParseExtractionJSON failed: %v", err)
+		}
+		finalized, occurred, err := ValidateAndFinalizeExtraction(res, fallbackTime)
+		if err != nil {
+			t.Fatalf("ValidateAndFinalizeExtraction failed: %v", err)
+		}
+		if !occurred.Equal(fallbackTime) {
+			t.Fatalf("expected fallback time %v, got %v", fallbackTime, occurred)
+		}
+		if finalized.Confidence >= 0.9 || finalized.Confidence <= 0 {
+			t.Fatalf("expected lowered confidence < 0.9, got %v", finalized.Confidence)
+		}
+	})
+
+	invalidCases := []struct {
+		name string
+		raw  string
+	}{
+		{"zero amount", `{"type":"expense","amount_vnd":0,"occurred_at":"2026-12-09T09:15:00+07:00","confidence":0.8}`},
+		{"negative amount", `{"type":"expense","amount_vnd":-50000,"occurred_at":"2026-12-09T09:15:00+07:00","confidence":0.8}`},
+		{"float amount", `{"type":"expense","amount_vnd":65000.5,"occurred_at":"2026-12-09T09:15:00+07:00","confidence":0.8}`},
+		{"invalid type", `{"type":"transfer","amount_vnd":65000,"occurred_at":"2026-12-09T09:15:00+07:00","confidence":0.8}`},
+		{"confidence > 1", `{"type":"expense","amount_vnd":65000,"occurred_at":"2026-12-09T09:15:00+07:00","confidence":1.2}`},
+		{"confidence < 0", `{"type":"expense","amount_vnd":65000,"occurred_at":"2026-12-09T09:15:00+07:00","confidence":-0.1}`},
+		{"invalid rfc3339", `{"type":"expense","amount_vnd":65000,"occurred_at":"09/12/2026 09:15","confidence":0.8}`},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, err := ParseExtractionJSON(tc.raw); !errors.Is(err, domain.ErrAIExtractionFailed) {
+				t.Fatalf("expected ErrAIExtractionFailed for %s, got %v", tc.name, err)
+			}
+		})
+	}
+}
+
+func TestNineRouterProviderHTTPAndSecretMasking(t *testing.T) {
+	secretKey := "sk-super-secret-9router-key"
+	var gotAuth string
+	var gotPath string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"choices": [{
+				"message": {
+					"content": "` + "```json\\n{\\\"type\\\":\\\"expense\\\",\\\"amount_vnd\\\":88000,\\\"category_hint\\\":\\\"Di chuyển\\\",\\\"merchant_or_counterparty\\\":\\\"Grab\\\",\\\"occurred_at\\\":\\\"2026-12-10T07:00:00+07:00\\\",\\\"note\\\":\\\"GrabBike\\\",\\\"confidence\\\":0.91}\\n```" + `"
+				}
+			}]
+		}`))
+	}))
+	defer srv.Close()
+
+	provider := NewNineRouterProvider(srv.URL+"/v1", "gemini/gemini-3.5-flash-lite", secretKey, srv.Client())
+	res, rawJSON, err := provider.Extract(context.Background(), testWebPBytes(), "image/webp", []domain.Category{
+		{ID: uuid.New(), Name: "Di chuyển", Type: domain.TransactionTypeExpense},
+	})
+	if err != nil {
+		t.Fatalf("Extract failed: %v", err)
+	}
+	if gotPath != "/v1/chat/completions" || gotAuth != "Bearer "+secretKey {
+		t.Fatalf("unexpected request: path=%q auth=%q", gotPath, gotAuth)
+	}
+	if res.AmountVND != 88000 || res.MerchantOrCounterparty != "Grab" || !json.Valid(rawJSON) {
+		t.Fatalf("unexpected extraction result: %+v raw=%s", res, string(rawJSON))
+	}
+
+	// Verify API key and base64 image data never leak in error or log output.
+	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte("invalid key " + secretKey + " data:image/webp;base64,UklGRhAA"))
+	}))
+	defer errSrv.Close()
+
+	var logged string
+	errProvider := NewNineRouterProvider(errSrv.URL+"/v1", "gemini/gemini-3.5-flash-lite", secretKey, errSrv.Client())
+	errProvider.Logf = func(format string, args ...any) {
+		logged = strings.Join([]string{format}, " ")
+		for _, a := range args {
+			if s, ok := a.(string); ok {
+				logged += " " + s
+			}
+		}
+	}
+	_, _, err = errProvider.Extract(context.Background(), testWebPBytes(), "image/webp", nil)
+	if !errors.Is(err, domain.ErrAIExtractionFailed) {
+		t.Fatalf("expected ErrAIExtractionFailed, got %v", err)
+	}
+	if strings.Contains(err.Error(), secretKey) || strings.Contains(logged, secretKey) {
+		t.Fatalf("API key leaked into error/log! err=%q log=%q", err.Error(), logged)
+	}
+	if strings.Contains(err.Error(), "UklGRhAA") || strings.Contains(logged, "UklGRhAA") {
+		t.Fatalf("base64 image data leaked into error/log! err=%q log=%q", err.Error(), logged)
+	}
+}
+
+type memoryReceiptRepo struct {
+	mu           sync.Mutex
+	attachments  map[uuid.UUID]domain.Attachment
+	jobs         map[uuid.UUID]domain.ReceiptJob
+	transactions map[uuid.UUID]domain.Transaction
+	categories   map[domain.UserID][]domain.Category
+	failCreate   bool
+}
+
+func newMemoryReceiptRepo() *memoryReceiptRepo {
+	return &memoryReceiptRepo{
+		attachments:  make(map[uuid.UUID]domain.Attachment),
+		jobs:         make(map[uuid.UUID]domain.ReceiptJob),
+		transactions: make(map[uuid.UUID]domain.Transaction),
+		categories:   make(map[domain.UserID][]domain.Category),
+	}
+}
+
+func (r *memoryReceiptRepo) CreateAttachmentAndJob(_ context.Context, userID domain.UserID, att domain.Attachment, job domain.ReceiptJob) (domain.Attachment, domain.ReceiptJob, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.failCreate {
+		return domain.Attachment{}, domain.ReceiptJob{}, errors.New("db insert failure")
+	}
+	now := time.Now().UTC()
+	att.UserID = userID
+	att.CreatedAt = now
+	job.UserID = userID
+	job.AttachmentID = att.ID
+	job.CreatedAt = now
+	job.UpdatedAt = now
+	r.attachments[att.ID] = att
+	r.jobs[job.ID] = job
+	return att, job, nil
+}
+
+func (r *memoryReceiptRepo) ListReceiptJobs(_ context.Context, userID domain.UserID, limit int) ([]domain.ReceiptJob, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]domain.ReceiptJob, 0)
+	for _, j := range r.jobs {
+		if j.UserID == userID {
+			out = append(out, j)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (r *memoryReceiptRepo) GetReceiptJob(_ context.Context, userID domain.UserID, jobID uuid.UUID) (domain.ReceiptJob, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	j, ok := r.jobs[jobID]
+	if !ok || j.UserID != userID {
+		return domain.ReceiptJob{}, domain.ErrNotFound
+	}
+	return j, nil
+}
+
+func (r *memoryReceiptRepo) RetryReceiptJob(_ context.Context, userID domain.UserID, jobID uuid.UUID, maxAttempts int) (domain.ReceiptJob, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	j, ok := r.jobs[jobID]
+	if !ok || j.UserID != userID {
+		return domain.ReceiptJob{}, domain.ErrNotFound
+	}
+	if j.Status != domain.ReceiptJobStatusFailed || j.Attempts >= maxAttempts {
+		return domain.ReceiptJob{}, domain.ErrReceiptJobNotRetryable
+	}
+	j.Status = domain.ReceiptJobStatusPending
+	j.ErrorMessage = ""
+	j.UpdatedAt = time.Now().UTC()
+	r.jobs[jobID] = j
+	return j, nil
+}
+
+func (r *memoryReceiptRepo) GetAttachment(_ context.Context, userID domain.UserID, attachmentID uuid.UUID) (domain.Attachment, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	att, ok := r.attachments[attachmentID]
+	if !ok || att.UserID != userID {
+		return domain.Attachment{}, domain.ErrNotFound
+	}
+	return att, nil
+}
+
+func (r *memoryReceiptRepo) ListUserCategories(_ context.Context, userID domain.UserID) ([]domain.Category, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]domain.Category(nil), r.categories[userID]...), nil
+}
+
+func (r *memoryReceiptRepo) ClaimNextPendingJob(_ context.Context, maxAttempts int) (ClaimedJob, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var candidates []domain.ReceiptJob
+	for _, j := range r.jobs {
+		if j.Status == domain.ReceiptJobStatusPending && j.Attempts < maxAttempts {
+			candidates = append(candidates, j)
+		}
+	}
+	if len(candidates) == 0 {
+		return ClaimedJob{}, false, nil
+	}
+	sort.Slice(candidates, func(i, j int) bool { return candidates[i].CreatedAt.Before(candidates[j].CreatedAt) })
+	j := candidates[0]
+	j.Status = domain.ReceiptJobStatusProcessing
+	j.Attempts++
+	j.ErrorMessage = ""
+	j.UpdatedAt = time.Now().UTC()
+	r.jobs[j.ID] = j
+	return ClaimedJob{Job: j, Attachment: r.attachments[j.AttachmentID]}, true, nil
+}
+
+func (r *memoryReceiptRepo) CompleteJobWithDraftTransaction(_ context.Context, userID domain.UserID, jobID uuid.UUID, txInput DraftTransactionInput, _ json.RawMessage) (domain.Transaction, domain.ReceiptJob, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	j, ok := r.jobs[jobID]
+	if !ok || j.UserID != userID {
+		return domain.Transaction{}, domain.ReceiptJob{}, domain.ErrNotFound
+	}
+	now := time.Now().UTC()
+	attID := txInput.AttachmentID
+	tx := domain.Transaction{
+		ID:                     uuid.New(),
+		UserID:                 userID,
+		CategoryID:             txInput.CategoryID,
+		Type:                   txInput.Type,
+		Status:                 domain.TransactionStatusDraftAI,
+		AmountVND:              txInput.AmountVND,
+		MerchantOrCounterparty: txInput.MerchantOrCounterparty,
+		Note:                   txInput.Note,
+		OccurredAt:             txInput.OccurredAt,
+		AttachmentID:           &attID,
+		CreatedAt:              now,
+		UpdatedAt:              now,
+	}
+	r.transactions[tx.ID] = tx
+	txID := tx.ID
+	j.Status = domain.ReceiptJobStatusSucceeded
+	j.TransactionID = &txID
+	j.ErrorMessage = ""
+	j.UpdatedAt = now
+	r.jobs[jobID] = j
+	return tx, j, nil
+}
+
+func (r *memoryReceiptRepo) FailReceiptJob(_ context.Context, userID domain.UserID, jobID uuid.UUID, errMsg string, _ json.RawMessage) (domain.ReceiptJob, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	j, ok := r.jobs[jobID]
+	if !ok || j.UserID != userID {
+		return domain.ReceiptJob{}, domain.ErrNotFound
+	}
+	j.Status = domain.ReceiptJobStatusFailed
+	j.ErrorMessage = errMsg
+	j.UpdatedAt = time.Now().UTC()
+	r.jobs[jobID] = j
+	return j, nil
+}
+
+type mockAIProvider struct {
+	fn func(ctx context.Context, imageBytes []byte, mimeType string, categories []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error)
+}
+
+func (m *mockAIProvider) Extract(ctx context.Context, imageBytes []byte, mimeType string, categories []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error) {
+	return m.fn(ctx, imageBytes, mimeType, categories)
+}
+
+type mockDriveSyncer struct {
+	files map[string][]byte
+}
+
+func (d *mockDriveSyncer) Upload(_ context.Context, localPath, remoteName string) (string, error) {
+	b, err := os.ReadFile(localPath)
+	if err != nil {
+		return "", err
+	}
+	id := "drv_" + remoteName
+	d.files[id] = b
+	return id, nil
+}
+
+func (d *mockDriveSyncer) Download(_ context.Context, driveFileID, destPath string) error {
+	b, ok := d.files[driveFileID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	return os.WriteFile(destPath, b, 0o600)
+}
+
+func TestWorkerSuccessFailureRetryAndColdReload(t *testing.T) {
+	ctx := context.Background()
+	local := storage.NewLocalFileStore(t.TempDir())
+	drive := &mockDriveSyncer{files: make(map[string][]byte)}
+	repo := newMemoryReceiptRepo()
+
+	userA := uuid.New()
+	userB := uuid.New()
+	foodCatID := uuid.New()
+	repo.categories[userA] = []domain.Category{
+		{ID: foodCatID, UserID: userA, Name: "Ăn uống", Type: domain.TransactionTypeExpense},
+	}
+
+	svc := NewService(repo, local, drive)
+
+	// 1. Upload cleans up local file if DB insert fails.
+	repo.failCreate = true
+	if _, err := svc.UploadReceipt(ctx, userA, "receipt.webp", "image/webp", testWebPBytes()); err == nil {
+		t.Fatalf("expected upload error when DB fails")
+	}
+	repo.failCreate = false
+
+	// 2. Upload succeeds -> queues pending job.
+	uploaded, err := svc.UploadReceipt(ctx, userA, "receipt.webp", "image/webp", testWebPBytes())
+	if err != nil {
+		t.Fatalf("UploadReceipt failed: %v", err)
+	}
+	if uploaded.Job.Status != domain.ReceiptJobStatusPending {
+		t.Fatalf("expected pending job, got %s", uploaded.Job.Status)
+	}
+
+	// Retry on pending job must fail with ErrReceiptJobNotRetryable.
+	if _, err := svc.RetryJob(ctx, userA, uploaded.Job.ID); !errors.Is(err, domain.ErrReceiptJobNotRetryable) {
+		t.Fatalf("expected ErrReceiptJobNotRetryable for pending job, got %v", err)
+	}
+
+	// 3. First worker attempt fails -> job becomes failed.
+	failFirst := true
+	provider := &mockAIProvider{
+		fn: func(_ context.Context, _ []byte, _ string, _ []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error) {
+			if failFirst {
+				failFirst = false
+				return domain.ReceiptExtractionResult{}, nil, domain.ErrAIExtractionFailed
+			}
+			return domain.ReceiptExtractionResult{
+				Type:                   domain.TransactionTypeExpense,
+				AmountVND:              65000,
+				CategoryHint:           "an uong", // diacritic-folded match!
+				MerchantOrCounterparty: "Highlands Coffee",
+				OccurredAt:             "2026-12-10T09:15:00+07:00",
+				Note:                   "Cà phê sáng",
+				Confidence:             0.93,
+			}, json.RawMessage(`{"type":"expense","amount_vnd":65000}`), nil
+		},
+	}
+	worker := NewWorker(repo, local, drive, provider, WithWorkerLogger(func(string, ...any) {}))
+
+	processed, err := worker.ProcessNext(ctx)
+	if err != nil || !processed {
+		t.Fatalf("first ProcessNext expected (true, nil), got (%v, %v)", processed, err)
+	}
+	failedJob, err := svc.GetJob(ctx, userA, uploaded.Job.ID)
+	if err != nil || failedJob.Status != domain.ReceiptJobStatusFailed || failedJob.Attempts != 1 || failedJob.ErrorMessage == "" {
+		t.Fatalf("expected failed job with attempts=1, got %+v err=%v", failedJob, err)
+	}
+
+	// Cross-tenant RetryJob/GetJob/ResolveAttachmentFile MUST return ErrNotFound.
+	if _, err := svc.GetJob(ctx, userB, uploaded.Job.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for cross-tenant GetJob, got %v", err)
+	}
+	if _, err := svc.RetryJob(ctx, userB, uploaded.Job.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for cross-tenant RetryJob, got %v", err)
+	}
+	if _, err := svc.ResolveAttachmentFile(ctx, userB, uploaded.Attachment.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for cross-tenant ResolveAttachmentFile, got %v", err)
+	}
+
+	// 4. Owner retries failed job -> returns to pending with cleared error_message.
+	retried, err := svc.RetryJob(ctx, userA, uploaded.Job.ID)
+	if err != nil || retried.Status != domain.ReceiptJobStatusPending || retried.ErrorMessage != "" {
+		t.Fatalf("expected retried pending job, got %+v err=%v", retried, err)
+	}
+
+	// 5. Second worker attempt succeeds -> creates draft_ai transaction with matched category.
+	processed, err = worker.ProcessNext(ctx)
+	if err != nil || !processed {
+		t.Fatalf("second ProcessNext expected (true, nil), got (%v, %v)", processed, err)
+	}
+	succeededJob, err := svc.GetJob(ctx, userA, uploaded.Job.ID)
+	if err != nil || succeededJob.Status != domain.ReceiptJobStatusSucceeded || succeededJob.TransactionID == nil || succeededJob.Attempts != 2 {
+		t.Fatalf("expected succeeded job with txID, got %+v err=%v", succeededJob, err)
+	}
+	tx := repo.transactions[*succeededJob.TransactionID]
+	if tx.Status != domain.TransactionStatusDraftAI || tx.AmountVND != 65000 || tx.CategoryID == nil || *tx.CategoryID != foodCatID {
+		t.Fatalf("unexpected draft_ai transaction: %+v", tx)
+	}
+	if tx.AttachmentID == nil || *tx.AttachmentID != uploaded.Attachment.ID {
+		t.Fatalf("expected transaction linked to attachment %s, got %+v", uploaded.Attachment.ID, tx.AttachmentID)
+	}
+
+	// Retry on succeeded job must fail with ErrReceiptJobNotRetryable.
+	if _, err := svc.RetryJob(ctx, userA, uploaded.Job.ID); !errors.Is(err, domain.ErrReceiptJobNotRetryable) {
+		t.Fatalf("expected ErrReceiptJobNotRetryable for succeeded job, got %v", err)
+	}
+
+	// 6. Cold reload via mock DriveSyncer when attachment transitions to cold_drive_only.
+	coldPayload := testWebPBytes()
+	drive.files["drv_cold_123"] = coldPayload
+	att := repo.attachments[uploaded.Attachment.ID]
+	att.StorageState = domain.AttachmentStorageColdDriveOnly
+	att.DriveFileID = "drv_cold_123"
+	repo.attachments[att.ID] = att
+	_ = local.Delete(att.LocalRelPath)
+
+	resolved, err := svc.ResolveAttachmentFile(ctx, userA, att.ID)
+	if err != nil {
+		t.Fatalf("cold ResolveAttachmentFile failed: %v", err)
+	}
+	gotBytes, readErr := io.ReadAll(resolved.Content)
+	closeErr := resolved.Content.Close()
+	if readErr != nil || closeErr != nil || !bytes.Equal(gotBytes, coldPayload) {
+		t.Fatalf("cold reload bytes mismatch: len=%d readErr=%v closeErr=%v", len(gotBytes), readErr, closeErr)
+	}
+}
