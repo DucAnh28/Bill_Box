@@ -9,15 +9,19 @@ import type {
   DashboardSummaryResponse,
   HealthResponse,
   MeResponse,
+  ReceiptJobResponse,
+  ReceiptJobsResponse,
   Role,
   TransactionResponse,
   TransactionsResponse,
   TransactionStatus,
   TransactionType,
+  UploadReceiptResponse,
   UserStatus,
 } from '../types/api';
 
 const TOKEN_STORAGE_KEY = 'billbox_auth_token';
+const API_BASE_URL_STORAGE_KEY = 'billbox_api_base_url';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -64,6 +68,43 @@ export function clearStoredToken(): void {
   }
 }
 
+function normalizeBaseUrl(url: string): string {
+  return url.trim().replace(/\/+$/, '');
+}
+
+export function getApiBaseUrl(): string {
+  try {
+    const raw = window.localStorage.getItem(API_BASE_URL_STORAGE_KEY);
+    return raw ? normalizeBaseUrl(raw) : '';
+  } catch {
+    return '';
+  }
+}
+
+export function setApiBaseUrl(url: string): void {
+  const normalized = normalizeBaseUrl(url);
+  try {
+    if (!normalized) {
+      window.localStorage.removeItem(API_BASE_URL_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(API_BASE_URL_STORAGE_KEY, normalized);
+    }
+  } catch {
+    // Ignore storage quota / private-mode restrictions.
+  }
+}
+
+export function resolveApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) {
+    return path;
+  }
+  const base = getApiBaseUrl();
+  if (!base) {
+    return path;
+  }
+  return `${base}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
 interface RawApiErrorBody {
   error?: string;
   message?: string;
@@ -99,6 +140,16 @@ function mapFriendlyError(status: number, code: string, rawMessage?: string): st
       return 'Dịch vụ xác thực chưa được cấu hình trên máy chủ.';
     case 'ledger_unavailable':
       return 'Dịch vụ sổ giao dịch chưa sẵn sàng (kiểm tra kết nối cơ sở dữ liệu).';
+    case 'payload_too_large':
+      return 'Ảnh vượt quá dung lượng tối đa 10 MB.';
+    case 'unsupported_media_type':
+      return 'Chỉ hỗ trợ ảnh định dạng WebP, PNG hoặc JPEG.';
+    case 'job_not_retryable':
+      return 'Tác vụ AI này không ở trạng thái cho phép thử lại (hoặc đã đạt 3 lần thử).';
+    case 'attachment_unavailable':
+      return 'Tạm thời chưa tải được ảnh biên lai từ bộ nhớ lưu trữ.';
+    case 'receipts_unavailable':
+      return 'Dịch vụ đọc hóa đơn AI chưa được bật hoặc chưa sẵn sàng trên máy chủ.';
     case 'invalid_request':
       if (rawMessage && rawMessage.toLowerCase().includes('amountvnd')) {
         return 'Số tiền phải là số nguyên dương lớn hơn 0 VND.';
@@ -120,6 +171,12 @@ function mapFriendlyError(status: number, code: string, rawMessage?: string): st
       if (status === 401) {
         return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
       }
+      if (status === 413) {
+        return 'Ảnh vượt quá dung lượng tối đa 10 MB.';
+      }
+      if (status === 415) {
+        return 'Chỉ hỗ trợ ảnh định dạng WebP, PNG hoặc JPEG.';
+      }
       if (status >= 500) {
         return 'Máy chủ đang gặp sự cố tạm thời. Vui lòng thử lại sau.';
       }
@@ -132,6 +189,31 @@ interface RequestOptions {
   body?: unknown;
   auth?: boolean;
   signal?: AbortSignal;
+}
+
+async function parseJsonSafe(res: Response): Promise<unknown> {
+  const contentType = res.headers.get('content-type') ?? '';
+  if (!contentType.includes('application/json')) {
+    return null;
+  }
+  try {
+    return (await res.json()) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+function buildHttpApiError(res: Response, parsedBody: unknown, auth: boolean): ApiError {
+  const errObj = (parsedBody && typeof parsedBody === 'object' ? parsedBody : {}) as RawApiErrorBody;
+  const code = typeof errObj.error === 'string' ? errObj.error : `http_${res.status}`;
+  const friendly = mapFriendlyError(res.status, code, errObj.message);
+
+  if (res.status === 401 && auth) {
+    clearStoredToken();
+    unauthorizedListener?.(friendly);
+  }
+
+  return new ApiError(res.status, code, friendly);
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -153,7 +235,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   let res: Response;
   try {
-    res = await fetch(path, {
+    res = await fetch(resolveApiUrl(path), {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -174,27 +256,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     return undefined as T;
   }
 
-  let parsedBody: unknown = null;
-  const contentType = res.headers.get('content-type') ?? '';
-  if (contentType.includes('application/json')) {
-    try {
-      parsedBody = (await res.json()) as unknown;
-    } catch {
-      parsedBody = null;
-    }
-  }
+  const parsedBody = await parseJsonSafe(res);
 
   if (!res.ok) {
-    const errObj = (parsedBody && typeof parsedBody === 'object' ? parsedBody : {}) as RawApiErrorBody;
-    const code = typeof errObj.error === 'string' ? errObj.error : `http_${res.status}`;
-    const friendly = mapFriendlyError(res.status, code, errObj.message);
-
-    if (res.status === 401 && auth) {
-      clearStoredToken();
-      unauthorizedListener?.(friendly);
-    }
-
-    throw new ApiError(res.status, code, friendly);
+    throw buildHttpApiError(res, parsedBody, auth);
   }
 
   return parsedBody as T;
@@ -388,4 +453,100 @@ export function adminUpdateUser(
     method: 'PATCH',
     body: payload,
   });
+}
+
+/* ---------- Receipts AI & Attachments APIs (Phase 3) ---------- */
+
+export async function uploadReceipt(
+  file: Blob | File,
+  filename?: string,
+): Promise<UploadReceiptResponse> {
+  const formData = new FormData();
+  const resolvedFilename =
+    filename?.trim() || (file instanceof File && file.name.trim() ? file.name.trim() : 'receipt.webp');
+  formData.append('file', file, resolvedFilename);
+
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+  const token = getStoredToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(resolveApiUrl('/api/v1/receipts/upload'), {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    throw new ApiError(
+      0,
+      'network_error',
+      'Không kết nối được tới máy chủ BillBox để tải ảnh biên lai.',
+    );
+  }
+
+  const parsedBody = await parseJsonSafe(res);
+  if (!res.ok) {
+    throw buildHttpApiError(res, parsedBody, true);
+  }
+
+  return parsedBody as UploadReceiptResponse;
+}
+
+export function listReceiptJobs(limit = 20, signal?: AbortSignal): Promise<ReceiptJobsResponse> {
+  const qs = limit > 0 ? `?limit=${encodeURIComponent(String(limit))}` : '';
+  return request<ReceiptJobsResponse>(`/api/v1/receipt-jobs${qs}`, { signal });
+}
+
+export function getReceiptJob(id: string, signal?: AbortSignal): Promise<ReceiptJobResponse> {
+  return request<ReceiptJobResponse>(`/api/v1/receipt-jobs/${encodeURIComponent(id)}`, { signal });
+}
+
+export function retryReceiptJob(id: string): Promise<ReceiptJobResponse> {
+  return request<ReceiptJobResponse>(`/api/v1/receipt-jobs/${encodeURIComponent(id)}/retry`, {
+    method: 'POST',
+  });
+}
+
+export async function fetchAttachmentBlob(
+  attachmentId: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const headers: Record<string, string> = {};
+  const token = getStoredToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(resolveApiUrl(`/api/v1/attachments/${encodeURIComponent(attachmentId)}/file`), {
+      method: 'GET',
+      headers,
+      signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    throw new ApiError(
+      0,
+      'network_error',
+      'Không kết nối được tới máy chủ để tải ảnh biên lai.',
+    );
+  }
+
+  if (!res.ok) {
+    const parsedBody = await parseJsonSafe(res);
+    throw buildHttpApiError(res, parsedBody, true);
+  }
+
+  return res.blob();
 }
