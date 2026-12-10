@@ -2,7 +2,7 @@
 
 This repository (`github.com/DucAnh28/Bill_Box`) contains **BillBox**, a private self-hosted personal expense tracker with AI receipt extraction, strict zero-peek tenant isolation, hybrid NVMe + Google Drive receipt storage, and an Android Capacitor mobile client.
 
-Always read [CODING_STANDARDS.md](CODING_STANDARDS.md), [GLOSSARY.md](GLOSSARY.md), and [docs/wiki/index.md](docs/wiki/index.md) before making architectural or data-layer changes.
+Always read [CODING_STANDARDS.md](CODING_STANDARDS.md), [GLOSSARY.md](GLOSSARY.md), and [docs/wiki/index.md](docs/wiki/index.md) before making architectural or data-layer changes. Read [docs/ui/design-direction.md](docs/ui/design-direction.md) before any UI work (web or mobile).
 
 ---
 
@@ -63,6 +63,7 @@ Bill_Box/
 │   └── capacitor.config.ts     # Capacitor config (app.ducanh.billbox)
 ├── docs/                       # Product spec, machine guides & decision wiki
 │   ├── SPEC.md
+│   ├── ui/                     # Design direction + runnable UI prototype (not production code)
 │   ├── ANDROID_DEBUG_GUIDE.md
 │   ├── DEPLOYMENT_HOMESERVER.md
 │   └── wiki/
