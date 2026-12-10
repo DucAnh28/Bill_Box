@@ -8,9 +8,18 @@ importers:
 
   .:
     dependencies:
+      '@capacitor/android':
+        specifier: 7.0.1
+        version: 7.0.1(@capacitor/core@7.6.11)
+      '@capacitor/camera':
+        specifier: 7.0.0
+        version: 7.0.0(@capacitor/core@7.6.11)
       '@capacitor/core':
         specifier: ^7.0.1
         version: 7.6.11
+      '@capacitor/local-notifications':
+        specifier: 7.0.0
+        version: 7.0.0(@capacitor/core@7.6.11)
       react:
         specifier: ^19.0.0
         version: 19.3.1
@@ -128,6 +137,16 @@ packages:
     resolution: {integrity: sha512-mE7CnaDw8d6YZeACu9N6OVAI/XJ0G4QmWGBfQ0jC+1UOvZheAwPeygLhDZ1sCce9lR4q/NuCfa4r6Jqs86Mgcg==}
     engines: {node: '>=6.9.0'}
 
+  '@capacitor/android@7.0.1':
+    resolution: {integrity: sha512-jukJJHfkcyEBOkFBJRD3EwXMIIQo7lSv0ExPWgsIliPdGXLAj6ElvK2JaYEzec3vKyLc4RTNFVv0PMEU0vnImg==}
+    peerDependencies:
+      '@capacitor/core': ^7.0.0
+
+  '@capacitor/camera@7.0.0':
+    resolution: {integrity: sha512-waEXGt1/qN8Uz8TWBl2exngLrkyll+fNFLj00ayJrPgZxQN8kfWHGz6YlJfQJLlBRXeay7W844Ao4iX0zziEMw==}
+    peerDependencies:
+      '@capacitor/core': '>=7.0.0'
+
   '@capacitor/cli@7.6.11':
     resolution: {integrity: sha512-rmbToOSlm4xGB06kH45U8aFgFsVF0tOMsrgr7YpJlaRDaO/F1tf0dTOWnKsOLfOVPF4e+V2qGv4I0AmLokynPw==}
     engines: {node: '>=20.0.0'}
@@ -135,6 +154,11 @@ packages:
 
   '@capacitor/core@7.6.11':
     resolution: {integrity: sha512-A5nsGGrbne4G067p67H+wT0Nu46kIuWC8vMm0fButl8R7ia7x+j+pwAjEVfkz7ilPu6C0Ab3gwNhLIWp0kLXfQ==}
+
+  '@capacitor/local-notifications@7.0.0':
+    resolution: {integrity: sha512-+k93w1W0hZTVxM8rjttEyUKkkHxOW776POFM4snDcwv+sAxWX+YK+oqIwNtln6N5Plp3Z9TkQS0RufwZbl7GUw==}
+    peerDependencies:
+      '@capacitor/core': '>=7.0.0'
 
   '@esbuild/aix-ppc64@0.25.12':
     resolution: {integrity: sha512-Hhmwd6CInZ3dwpuGTF8fJG6yoWmsToE+vYgD4nytZVxcu1ulHpUQRAB1UJ8+N1Am3Mz4+xOByoQoSZf4D+CpkA==}
@@ -1285,6 +1309,14 @@ snapshots:
       '@babel/helper-string-parser': 7.29.17
       '@babel/helper-validator-identifier': 7.29.17
 
+  '@capacitor/android@7.0.1(@capacitor/core@7.6.11)':
+    dependencies:
+      '@capacitor/core': 7.6.11
+
+  '@capacitor/camera@7.0.0(@capacitor/core@7.6.11)':
+    dependencies:
+      '@capacitor/core': 7.6.11
+
   '@capacitor/cli@7.6.11':
     dependencies:
       '@ionic/cli-framework-output': 2.2.8
@@ -1310,6 +1342,10 @@ snapshots:
   '@capacitor/core@7.6.11':
     dependencies:
       tslib: 2.9.1
+
+  '@capacitor/local-notifications@7.0.0(@capacitor/core@7.6.11)':
+    dependencies:
+      '@capacitor/core': 7.6.11
 
   '@esbuild/aix-ppc64@0.25.12':
     optional: true

@@ -17,10 +17,12 @@ Verified local toolchain paths on the Windows Laptop:
 ## 2. Phase Status Note
 
 - **Phase 0 (Foundation):** `web/capacitor.config.ts` (`appId: 'app.ducanh.billbox'`, `appName: 'BillBox'`, `webDir: 'dist'`) and `@capacitor/core` are configured, and `scripts/build-apk-debug.ps1` is ready. Native `web/android/` is intentionally **not** generated yet in Phase 0.
-- **Phase 4 (Android Native Packaging):** Initializes `web/android/` (`npx cap add android`) and wires native Android capabilities:
-  - **Android Share Target:** `ACTION_SEND` intent filter for `image/*` so users can tap *Share → BillBox* directly from banking apps or the Gallery.
-  - **Camera Capture:** `@capacitor/camera` for paper receipts.
-  - **Daily Local Reminders:** `@capacitor/local-notifications` for offline-capable daily logging reminders without Firebase/FCM.
+- **Phase 4 (Android Native Packaging — Implemented):** `web/android/` is scaffolded with Capacitor 7 (`@capacitor/android`, `@capacitor/camera`, `@capacitor/local-notifications`) and wired with:
+  - **PiggyBi APK Icon & Light Theme:** Adaptive VectorDrawable (`res/drawable/ic_launcher_foreground.xml` + `ic_launcher_background.xml`), 5-density legacy PNG mipmaps (`mdpi`–`xxxhdpi`), monochrome status-bar icon (`ic_stat_billbox.xml`), and `#FFF7EC` warm cream theme.
+  - **Android Share Target:** `ACTION_SEND` (`image/*`) intent filter + `ShareIntentPlugin.java` (10 MiB bounded stream read, atomic read-and-clear, live `shareReceived` event) so users can tap *Share → BillBox* directly from banking apps or the Gallery.
+  - **Camera Capture:** `@capacitor/camera` for paper receipts inside *Duyệt AI*.
+  - **Daily Local Reminders:** `@capacitor/local-notifications` (ID `7001`, configurable in *Cài đặt*) for offline-capable daily logging reminders without Firebase/FCM.
+  - **Debug-Only Cleartext HTTP:** `web/android/app/src/debug/res/xml/network_security_config.xml` allows HTTP testing (`127.0.0.1:8095` via `adb reverse` or LAN IP) exclusively in `debug` builds; `release` stays strictly HTTPS.
 
 ---
 

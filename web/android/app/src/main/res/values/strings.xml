@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">BillBox</string>
+    <string name="title_activity_main">BillBox</string>
+    <string name="package_name">app.ducanh.billbox</string>
+    <string name="custom_url_scheme">app.ducanh.billbox</string>
+</resources>
