@@ -460,6 +460,34 @@ func TestCounterpartyMemoryEndToEndPostgreSQL(t *testing.T) {
 		t.Fatalf("User B leaked User A counterparty rule: %+v", userBDraft)
 	}
 
+	// Auto-sync test: editing a confirmed transaction for User A immediately updates User A's
+	// still-pending month3Draft, while leaving older confirmed tx (month1Tx) and userBDraft untouched.
+	revertedName := "Sửa lại Tiền phòng trọ"
+	if _, err := ledgerSvc.UpdateTransaction(ctx, userA.ID, month2Draft.ID, ledger.UpdateTransactionInput{
+		CategoryIDSet:          true,
+		CategoryID:             &cat1.ID,
+		MerchantOrCounterparty: &revertedName,
+	}); err != nil {
+		t.Fatalf("edit month2 confirmed failed: %v", err)
+	}
+	syncedMonth3, err := ledgerRepo.GetTransaction(ctx, userA.ID, month3Draft.ID)
+	if err != nil {
+		t.Fatalf("GetTransaction month3Draft after auto-sync: %v", err)
+	}
+	if syncedMonth3.CategoryID == nil || *syncedMonth3.CategoryID != cat1.ID ||
+		syncedMonth3.MerchantOrCounterparty != "Sửa lại Tiền phòng trọ" ||
+		syncedMonth3.SuggestionSource != domain.SuggestionSourceAccountMemory {
+		t.Fatalf("expected month3Draft auto-synced on live Postgres, got %+v", syncedMonth3)
+	}
+	unchangedMonth1, err := ledgerRepo.GetTransaction(ctx, userA.ID, month1Tx.ID)
+	if err != nil || unchangedMonth1.MerchantOrCounterparty != "Tiền phòng trọ" {
+		t.Fatalf("confirmed month1Tx must stay unchanged after auto-sync, got %+v err=%v", unchangedMonth1, err)
+	}
+	unchangedUserB, err := ledgerRepo.GetTransaction(ctx, userB.ID, userBDraft.ID)
+	if err != nil || unchangedUserB.MerchantOrCounterparty != "NGUYEN VAN A" {
+		t.Fatalf("User B draft_ai must never be affected by User A auto-sync, got %+v err=%v", unchangedUserB, err)
+	}
+
 	// Full account number search returns User A's transfers and zero from User B.
 	searchA, err := ledgerSvc.ListTransactions(ctx, userA.ID, ledger.TransactionFilter{Query: "19036868123456"})
 	if err != nil || len(searchA.Transactions) != 3 {
