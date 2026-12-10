@@ -3,6 +3,8 @@
 # Intended to run periodically via systemd --user timer or cron; never installs Android/JDK tooling.
 set -euo pipefail
 
+export PATH="${HOME}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+
 REPO_DIR="${BILLBOX_REPO_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 REMOTE="${BILLBOX_REMOTE:-origin}"
 BRANCH="${BILLBOX_BRANCH:-main}"
