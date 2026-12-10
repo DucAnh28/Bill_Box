@@ -25,7 +25,7 @@ func TestHealthEndpoint(t *testing.T) {
 	}
 
 	t.Run("disconnected db", func(t *testing.T) {
-		router := NewRouter(cfg, nil)
+		router := NewRouter(cfg, Dependencies{})
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
 
@@ -48,7 +48,7 @@ func TestHealthEndpoint(t *testing.T) {
 	})
 
 	t.Run("connected db", func(t *testing.T) {
-		router := NewRouter(cfg, stubDBChecker{connected: true})
+		router := NewRouter(cfg, Dependencies{DBHealth: stubDBChecker{connected: true}})
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
 
@@ -69,7 +69,7 @@ func TestHealthEndpoint(t *testing.T) {
 }
 
 func TestUnknownAPIRouteReturns404JSON(t *testing.T) {
-	router := NewRouter(config.Config{DBSchema: "billbox_test"}, nil)
+	router := NewRouter(config.Config{DBSchema: "billbox_test"}, Dependencies{})
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/missing", nil)
 
@@ -84,7 +84,7 @@ func TestUnknownAPIRouteReturns404JSON(t *testing.T) {
 }
 
 func TestSPARootAndRouteFallback(t *testing.T) {
-	router := NewRouter(config.Config{DBSchema: "billbox_test"}, nil)
+	router := NewRouter(config.Config{DBSchema: "billbox_test"}, Dependencies{})
 
 	for _, target := range []string{"/", "/transactions", "/embed.go"} {
 		rec := httptest.NewRecorder()
