@@ -1,13 +1,21 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import type { Category, Transaction, TransactionStatus, TransactionType } from '../types/api';
+import type {
+  Category,
+  CounterpartyRule,
+  Transaction,
+  TransactionStatus,
+  TransactionType,
+} from '../types/api';
 import {
   ApiError,
   createTransaction,
   deleteTransaction,
   listTransactions,
+  lookupCounterpartyRule,
   updateTransaction,
 } from '../lib/api';
 import {
+  formatCounterpartyAccount,
   formatDateShortVi,
   formatDateTimeVi,
   formatSignedNetVnd,
@@ -65,6 +73,9 @@ export function LedgerPage({
   const [newAmount, setNewAmount] = useState<string>('');
   const [newCategoryId, setNewCategoryId] = useState<string>('');
   const [newMerchant, setNewMerchant] = useState<string>('');
+  const [newCounterpartyBank, setNewCounterpartyBank] = useState<string>('');
+  const [newCounterpartyAccount, setNewCounterpartyAccount] = useState<string>('');
+  const [suggestedRule, setSuggestedRule] = useState<CounterpartyRule | null>(null);
   const [newOccurredAt, setNewOccurredAt] = useState<string>(() => toVietnamDateTimeLocalValue());
   const [newNote, setNewNote] = useState<string>('');
   const [createError, setCreateError] = useState<string | null>(null);
@@ -76,6 +87,8 @@ export function LedgerPage({
   const [editAmount, setEditAmount] = useState<string>('');
   const [editCategoryId, setEditCategoryId] = useState<string>('');
   const [editMerchant, setEditMerchant] = useState<string>('');
+  const [editCounterpartyBank, setEditCounterpartyBank] = useState<string>('');
+  const [editCounterpartyAccount, setEditCounterpartyAccount] = useState<string>('');
   const [editOccurredAt, setEditOccurredAt] = useState<string>('');
   const [editNote, setEditNote] = useState<string>('');
   const [editError, setEditError] = useState<string | null>(null);
@@ -174,11 +187,53 @@ export function LedgerPage({
     setEditAmount(String(selectedTx.amountVnd));
     setEditCategoryId(selectedTx.categoryId ?? '');
     setEditMerchant(selectedTx.merchantOrCounterparty);
+    setEditCounterpartyBank(selectedTx.counterpartyBank ?? '');
+    setEditCounterpartyAccount(selectedTx.counterpartyAccount ?? '');
     setEditOccurredAt(toVietnamDateTimeLocalValue(selectedTx.occurredAt));
     setEditNote(selectedTx.note);
     setEditError(null);
     setConfirmingDelete(false);
   }, [selectedTx]);
+
+  // Lookup learned counterparty rule while typing full account number in Quick Entry.
+  useEffect(() => {
+    if (!showCreateForm) {
+      setSuggestedRule(null);
+      return;
+    }
+    const cleanAccount = newCounterpartyAccount.replace(/[\s._-]/g, '');
+    if (cleanAccount.length < 4) {
+      setSuggestedRule(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void lookupCounterpartyRule(
+        {
+          type: newType,
+          bank: newCounterpartyBank.trim(),
+          account: cleanAccount,
+        },
+        controller.signal,
+      )
+        .then((resp) => {
+          if (!controller.signal.aborted) {
+            setSuggestedRule(resp.rule);
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setSuggestedRule(null);
+          }
+        });
+    }, 280);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [showCreateForm, newType, newCounterpartyBank, newCounterpartyAccount]);
 
   const visibleNetVnd = useMemo(
     () =>
@@ -247,6 +302,8 @@ export function LedgerPage({
         amountVnd: parsedAmount,
         categoryId: newCategoryId || null,
         merchantOrCounterparty: newMerchant.trim(),
+        counterpartyBank: newCounterpartyBank.trim(),
+        counterpartyAccount: newCounterpartyAccount.trim(),
         note: newNote.trim(),
         occurredAt: fromVietnamDateTimeLocalValue(newOccurredAt),
         status: 'confirmed',
@@ -254,6 +311,9 @@ export function LedgerPage({
 
       setNewAmount('');
       setNewMerchant('');
+      setNewCounterpartyBank('');
+      setNewCounterpartyAccount('');
+      setSuggestedRule(null);
       setNewNote('');
       setNewOccurredAt(toVietnamDateTimeLocalValue());
       setShowCreateForm(false);
@@ -285,6 +345,8 @@ export function LedgerPage({
         amountVnd: parsedAmount,
         categoryId: editCategoryId ? editCategoryId : null,
         merchantOrCounterparty: editMerchant.trim(),
+        counterpartyBank: editCounterpartyBank.trim(),
+        counterpartyAccount: editCounterpartyAccount.trim(),
         note: editNote.trim(),
         occurredAt: fromVietnamDateTimeLocalValue(editOccurredAt),
         ...(confirmDraft && wasDraft ? { status: 'confirmed' as const } : {}),
@@ -370,7 +432,7 @@ export function LedgerPage({
           <input
             type="search"
             aria-label="Tìm giao dịch"
-            placeholder="Tìm đối tác, ghi chú..."
+            placeholder="Tìm đối tác, STK, ghi chú..."
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             className="w-full rounded-full border border-[#E3C9AE] bg-[#FFFFFF] py-2.5 pr-4 pl-10 text-[14px] text-[#2E1F3D] placeholder:text-[#5C4A6B]"
@@ -573,7 +635,70 @@ export function LedgerPage({
                 disabled={creating}
               />
             </label>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[13.5px] font-semibold text-[#44335A]">
+                Ngân hàng nhận (tùy chọn)
+              </span>
+              <input
+                type="text"
+                className="bb-input"
+                placeholder="Ví dụ: TCB, VCB, MB..."
+                value={newCounterpartyBank}
+                onChange={(e) => setNewCounterpartyBank(e.target.value)}
+                maxLength={32}
+                disabled={creating}
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-2">
+              <span className="text-[13.5px] font-semibold text-[#44335A]">
+                Số tài khoản nhận (đầy đủ · tùy chọn)
+              </span>
+              <input
+                type="text"
+                className="bb-input bb-num font-semibold"
+                placeholder="Ví dụ: 19036868123456"
+                value={newCounterpartyAccount}
+                onChange={(e) => setNewCounterpartyAccount(e.target.value)}
+                maxLength={40}
+                disabled={creating}
+              />
+            </label>
           </div>
+
+          {suggestedRule && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2.5 rounded-[14px] border border-[#A9E0C8] bg-[#D6F2E5]/70 px-3.5 py-2.5 text-[13px] font-semibold text-[#0D6B4A]"
+            >
+              <span className="min-w-0 flex-1">
+                Đã gặp STK này trước đây:{' '}
+                <strong className="font-bold text-[#2E1F3D]">
+                  {suggestedRule.preferredMerchant || 'Chưa đặt tên'}
+                </strong>{' '}
+                · Danh mục:{' '}
+                <strong className="font-bold text-[#2E1F3D]">
+                  {(suggestedRule.categoryId && categoryById.get(suggestedRule.categoryId)?.name) ||
+                    'Chưa phân loại'}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (suggestedRule.categoryId) setNewCategoryId(suggestedRule.categoryId);
+                  if (suggestedRule.preferredMerchant) setNewMerchant(suggestedRule.preferredMerchant);
+                  if (!newCounterpartyBank.trim() && suggestedRule.counterpartyBank) {
+                    setNewCounterpartyBank(suggestedRule.counterpartyBank);
+                  }
+                }}
+                className="bb-btn-secondary min-h-[34px] shrink-0 px-3 py-1 text-[12.5px]"
+              >
+                <CheckIcon size={14} />
+                <span>Áp dụng gợi ý</span>
+              </button>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
             <button
@@ -682,10 +807,15 @@ export function LedgerPage({
                           <td className="bb-num px-4 py-3 text-[13px] text-[#5C4A6B] whitespace-nowrap">
                             {formatDateTimeVi(tx.occurredAt)}
                           </td>
-                          <td className="px-3 py-3 max-w-[260px]">
+                          <td className="px-3 py-3 max-w-[280px]">
                             <div className="truncate font-bold text-[#2E1F3D]">
                               {tx.merchantOrCounterparty || 'Giao dịch không tên'}
                             </div>
+                            {(tx.counterpartyAccount || tx.counterpartyBank) && (
+                              <div className="bb-num truncate text-[12.5px] font-semibold text-[#44335A]">
+                                {formatCounterpartyAccount(tx.counterpartyBank, tx.counterpartyAccount)}
+                              </div>
+                            )}
                             {tx.note && (
                               <div className="truncate text-[13px] text-[#5C4A6B]">{tx.note}</div>
                             )}
@@ -751,6 +881,12 @@ export function LedgerPage({
                           {formatSignedVnd(tx.amountVnd, tx.type)}
                         </strong>
                       </div>
+
+                      {(tx.counterpartyAccount || tx.counterpartyBank) && (
+                        <div className="bb-num break-all text-[12.5px] font-semibold text-[#44335A]">
+                          STK: {formatCounterpartyAccount(tx.counterpartyBank, tx.counterpartyAccount)}
+                        </div>
+                      )}
 
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#5C4A6B]">
                         <span className="inline-flex items-center gap-1.5 min-w-0">
@@ -819,6 +955,12 @@ export function LedgerPage({
                   <span className="bb-num text-[12.5px] text-[#5C4A6B]">
                     {formatDateShortVi(selectedTx.occurredAt)}
                   </span>
+                  {selectedTx.status === 'draft_ai' &&
+                    selectedTx.suggestionSource === 'account_memory' && (
+                      <span className="inline-flex rounded-full bg-[#D6F2E5] px-2.5 py-0.5 text-[12px] font-bold text-[#0D6B4A]">
+                        Gợi ý từ lịch sử STK
+                      </span>
+                    )}
                 </div>
               </div>
               <button
@@ -936,6 +1078,36 @@ export function LedgerPage({
                   required
                 />
               </label>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-[13.5px] font-semibold text-[#44335A]">Ngân hàng nhận</span>
+                  <input
+                    type="text"
+                    className="bb-input"
+                    value={editCounterpartyBank}
+                    onChange={(e) => setEditCounterpartyBank(e.target.value)}
+                    placeholder="TCB, VCB, MB..."
+                    maxLength={32}
+                    disabled={savingEdit}
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-[13.5px] font-semibold text-[#44335A]">
+                    Số tài khoản nhận (đầy đủ)
+                  </span>
+                  <input
+                    type="text"
+                    className="bb-input bb-num font-semibold"
+                    value={editCounterpartyAccount}
+                    onChange={(e) => setEditCounterpartyAccount(e.target.value)}
+                    placeholder="19036868123456"
+                    maxLength={40}
+                    disabled={savingEdit}
+                  />
+                </label>
+              </div>
 
               <label className="flex flex-col gap-1.5">
                 <span className="text-[13.5px] font-semibold text-[#44335A]">Ghi chú</span>

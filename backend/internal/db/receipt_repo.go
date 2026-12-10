@@ -168,6 +168,15 @@ func (r *ReceiptRepo) GetAttachment(ctx context.Context, userID domain.UserID, a
 	return att, err
 }
 
+func (r *ReceiptRepo) FindCounterpartyRule(
+	ctx context.Context,
+	userID domain.UserID,
+	txType domain.TransactionType,
+	bank, account string,
+) (domain.CounterpartyRule, bool, error) {
+	return findCounterpartyRule(ctx, r.store, userID, txType, bank, account)
+}
+
 func (r *ReceiptRepo) ListUserCategories(ctx context.Context, userID domain.UserID) ([]domain.Category, error) {
 	rows, err := r.store.Pool.Query(ctx, `
 		SELECT id, user_id, name, type, icon, color, is_default, created_at
@@ -258,14 +267,29 @@ func (r *ReceiptRepo) CompleteJobWithDraftTransaction(
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	cols := []string{"user_id", "type", "status", "amount_vnd", "merchant_or_counterparty", "note", "occurred_at", "attachment_id"}
-	placeholders := []string{"$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8"}
+	cols := []string{
+		"user_id",
+		"type",
+		"status",
+		"amount_vnd",
+		"merchant_or_counterparty",
+		"counterparty_bank",
+		"counterparty_account",
+		"suggestion_source",
+		"note",
+		"occurred_at",
+		"attachment_id",
+	}
+	placeholders := []string{"$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$10", "$11"}
 	args := []any{
 		userID,
 		string(txInput.Type),
 		string(domain.TransactionStatusDraftAI),
 		txInput.AmountVND,
 		txInput.MerchantOrCounterparty,
+		txInput.CounterpartyBank,
+		txInput.CounterpartyAccount,
+		string(txInput.SuggestionSource),
 		txInput.Note,
 		txInput.OccurredAt.UTC(),
 		txInput.AttachmentID,
@@ -279,8 +303,8 @@ func (r *ReceiptRepo) CompleteJobWithDraftTransaction(
 	insertTxSQL := fmt.Sprintf(`
 		INSERT INTO transactions (%s)
 		VALUES (%s)
-		RETURNING id, user_id, category_id, type, status, amount_vnd, merchant_or_counterparty, note, occurred_at, attachment_id, created_at, updated_at
-	`, strings.Join(cols, ", "), strings.Join(placeholders, ", "))
+		RETURNING %s
+	`, strings.Join(cols, ", "), strings.Join(placeholders, ", "), transactionSelectColumns)
 
 	createdTx, err := scanTransaction(tx.QueryRow(ctx, insertTxSQL, args...))
 	if err != nil {

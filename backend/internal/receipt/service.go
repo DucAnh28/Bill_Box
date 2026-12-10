@@ -49,6 +49,9 @@ type DraftTransactionInput struct {
 	Type                   domain.TransactionType
 	AmountVND              int64
 	MerchantOrCounterparty string
+	CounterpartyBank       string
+	CounterpartyAccount    string
+	SuggestionSource       domain.SuggestionSource
 	Note                   string
 	OccurredAt             time.Time
 	AttachmentID           uuid.UUID
@@ -63,6 +66,7 @@ type Repository interface {
 	RetryReceiptJob(ctx context.Context, userID domain.UserID, jobID uuid.UUID, maxAttempts int) (domain.ReceiptJob, error)
 	GetAttachment(ctx context.Context, userID domain.UserID, attachmentID uuid.UUID) (domain.Attachment, error)
 	ListUserCategories(ctx context.Context, userID domain.UserID) ([]domain.Category, error)
+	FindCounterpartyRule(ctx context.Context, userID domain.UserID, txType domain.TransactionType, bank, account string) (domain.CounterpartyRule, bool, error)
 
 	// Background worker queue methods (never exposed directly to HTTP callers):
 	ClaimNextPendingJob(ctx context.Context, maxAttempts int) (ClaimedJob, bool, error)

@@ -40,13 +40,15 @@ func ParseExtractionJSON(rawContent string) (domain.ReceiptExtractionResult, jso
 	}
 
 	var wire struct {
-		Type                   string          `json:"type"`
-		AmountVND              json.Number     `json:"amount_vnd"`
-		CategoryHint           string          `json:"category_hint"`
-		MerchantOrCounterparty string          `json:"merchant_or_counterparty"`
-		OccurredAt             string          `json:"occurred_at"`
-		Note                   string          `json:"note"`
-		Confidence             *float64        `json:"confidence"`
+		Type                   string      `json:"type"`
+		AmountVND              json.Number `json:"amount_vnd"`
+		CategoryHint           string      `json:"category_hint"`
+		MerchantOrCounterparty string      `json:"merchant_or_counterparty"`
+		CounterpartyBank       string      `json:"counterparty_bank"`
+		CounterpartyAccount    string      `json:"counterparty_account"`
+		OccurredAt             string      `json:"occurred_at"`
+		Note                   string      `json:"note"`
+		Confidence             *float64    `json:"confidence"`
 	}
 
 	dec := json.NewDecoder(strings.NewReader(cleaned))
@@ -93,6 +95,8 @@ func ParseExtractionJSON(rawContent string) (domain.ReceiptExtractionResult, jso
 		AmountVND:              amountVND,
 		CategoryHint:           truncateRunes(strings.TrimSpace(wire.CategoryHint), maxCategoryHintRunes),
 		MerchantOrCounterparty: truncateRunes(strings.TrimSpace(wire.MerchantOrCounterparty), maxMerchantRunes),
+		CounterpartyBank:       domain.NormalizeCounterpartyBank(wire.CounterpartyBank),
+		CounterpartyAccount:    domain.NormalizeCounterpartyAccount(wire.CounterpartyAccount),
 		OccurredAt:             occurredRaw,
 		Note:                   truncateRunes(strings.TrimSpace(wire.Note), maxNoteRunes),
 		Confidence:             confidence,
@@ -127,6 +131,8 @@ func ValidateAndFinalizeExtraction(
 	res.Type = txType
 	res.CategoryHint = truncateRunes(strings.TrimSpace(res.CategoryHint), maxCategoryHintRunes)
 	res.MerchantOrCounterparty = truncateRunes(strings.TrimSpace(res.MerchantOrCounterparty), maxMerchantRunes)
+	res.CounterpartyBank = domain.NormalizeCounterpartyBank(res.CounterpartyBank)
+	res.CounterpartyAccount = domain.NormalizeCounterpartyAccount(res.CounterpartyAccount)
 	res.Note = truncateRunes(strings.TrimSpace(res.Note), maxNoteRunes)
 
 	occurredRaw := strings.TrimSpace(res.OccurredAt)
@@ -283,10 +289,12 @@ func buildExtractionSystemPrompt(categories []domain.Category) string {
 
 	var b strings.Builder
 	b.WriteString("You extract Vietnamese personal finance receipts and bank transfer screenshots into strict JSON.\n")
-	b.WriteString("Return ONLY a single JSON object with keys: type, amount_vnd, category_hint, merchant_or_counterparty, occurred_at, note, confidence.\n")
+	b.WriteString("Return ONLY a single JSON object with keys: type, amount_vnd, category_hint, merchant_or_counterparty, counterparty_bank, counterparty_account, occurred_at, note, confidence.\n")
 	b.WriteString("Rules:\n")
 	b.WriteString("- type: \"expense\" or \"income\".\n")
 	b.WriteString("- amount_vnd: strictly positive integer in VND (no decimals, no commas, no currency symbols).\n")
+	b.WriteString("- counterparty_bank: short recipient bank/wallet code if visible on transfer screenshot (e.g. \"TCB\", \"VCB\", \"MB\", \"BIDV\", \"VPBANK\", \"TPBANK\", \"ACB\", \"MOMO\"), or \"\" if not applicable/not visible.\n")
+	b.WriteString("- counterparty_account: FULL recipient bank account number or wallet account string visible on transfer screenshot (no spaces or dashes), or \"\" if not applicable/not visible.\n")
 	b.WriteString("- occurred_at: RFC3339 timestamp with +07:00 offset if visible on receipt, or \"\" if not visible.\n")
 	b.WriteString("- confidence: float between 0.0 and 1.0.\n")
 	if len(expenseNames) > 0 {
