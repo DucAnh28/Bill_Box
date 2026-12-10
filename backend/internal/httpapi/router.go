@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DucAnh28/Bill_Box/backend/internal/auth"
 	"github.com/DucAnh28/Bill_Box/backend/internal/config"
 	"github.com/DucAnh28/Bill_Box/backend/webdist"
 	"github.com/go-chi/chi/v5"
@@ -19,6 +20,12 @@ import (
 // DBHealthChecker allows injecting either a real *db.Store or a test stub.
 type DBHealthChecker interface {
 	Connected(ctx context.Context) bool
+}
+
+// Dependencies holds the runtime services mounted into the HTTP router.
+type Dependencies struct {
+	DBHealth DBHealthChecker
+	Auth     *auth.Service
 }
 
 // HealthResponse is returned by GET /api/v1/health.
@@ -31,7 +38,7 @@ type HealthResponse struct {
 
 // NewRouter constructs the primary BillBox HTTP router with API endpoints
 // and embedded SPA fallback handling.
-func NewRouter(cfg config.Config, dbChecker DBHealthChecker) http.Handler {
+func NewRouter(cfg config.Config, deps Dependencies) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
@@ -42,14 +49,31 @@ func NewRouter(cfg config.Config, dbChecker DBHealthChecker) http.Handler {
 		api.Route("/v1", func(v1 chi.Router) {
 			v1.Get("/health", func(w http.ResponseWriter, req *http.Request) {
 				connected := false
-				if dbChecker != nil {
-					connected = dbChecker.Connected(req.Context())
+				if deps.DBHealth != nil {
+					connected = deps.DBHealth.Connected(req.Context())
 				}
 				writeJSON(w, http.StatusOK, HealthResponse{
 					Status:      "ok",
 					App:         "BillBox",
 					DBSchema:    cfg.DBSchema,
 					DBConnected: connected,
+				})
+			})
+
+			v1.Post("/auth/login", handleLogin(deps.Auth))
+			v1.Post("/auth/accept-invite", handleAcceptInvite(deps.Auth))
+
+			v1.Group(func(authed chi.Router) {
+				authed.Use(requireAuth(deps.Auth))
+				authed.Get("/auth/me", handleMe())
+
+				authed.Group(func(admin chi.Router) {
+					admin.Use(requireAdmin)
+					admin.Post("/admin/invites", handleAdminCreateInvite(deps.Auth))
+					admin.Get("/admin/invites", handleAdminListInvites(deps.Auth))
+					admin.Delete("/admin/invites/{id}", handleAdminRevokeInvite(deps.Auth))
+					admin.Get("/admin/users", handleAdminListUsers(deps.Auth))
+					admin.Patch("/admin/users/{id}", handleAdminUpdateUser(deps.Auth))
 				})
 			})
 		})

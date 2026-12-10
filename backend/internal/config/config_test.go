@@ -49,6 +49,9 @@ func TestLoadDefaultsAndSimpleProtocolDetection(t *testing.T) {
 	t.Setenv("DB_SIMPLE_PROTOCOL", "")
 	t.Setenv("DATABASE_URL", "postgresql://user:pass@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres")
 	t.Setenv("HOT_RETENTION_DAYS", "")
+	t.Setenv("JWT_TTL_HOURS", "")
+	t.Setenv("SEED_ADMIN_EMAIL", "  Admin@Example.COM ")
+	t.Setenv("SEED_ADMIN_NAME", "")
 
 	cfg, err := Load()
 	if err != nil {
@@ -63,6 +66,15 @@ func TestLoadDefaultsAndSimpleProtocolDetection(t *testing.T) {
 	if cfg.HotRetentionDays != 90 {
 		t.Errorf("expected default HotRetentionDays 90, got %d", cfg.HotRetentionDays)
 	}
+	if cfg.JWTTTLHours != 168 {
+		t.Errorf("expected default JWTTTLHours 168, got %d", cfg.JWTTTLHours)
+	}
+	if cfg.SeedAdminEmail != "admin@example.com" {
+		t.Errorf("expected normalized SeedAdminEmail admin@example.com, got %q", cfg.SeedAdminEmail)
+	}
+	if cfg.SeedAdminName != "Admin" {
+		t.Errorf("expected default SeedAdminName Admin, got %q", cfg.SeedAdminName)
+	}
 	if !cfg.ShouldUseSimpleProtocol() {
 		t.Errorf("expected ShouldUseSimpleProtocol() to be true for :6543 Supabase pooler URL")
 	}
@@ -72,5 +84,17 @@ func TestLoadRejectsInvalidSchema(t *testing.T) {
 	t.Setenv("DB_SCHEMA", "public; DROP TABLE users")
 	if _, err := Load(); err == nil {
 		t.Fatalf("expected Load() to fail on invalid DB_SCHEMA")
+	}
+}
+
+func TestLoadRejectsNonPositiveJWTTTLHours(t *testing.T) {
+	t.Setenv("DB_SCHEMA", "billbox_test")
+	for _, val := range []string{"0", "-5", "abc"} {
+		t.Run(val, func(t *testing.T) {
+			t.Setenv("JWT_TTL_HOURS", val)
+			if _, err := Load(); err == nil {
+				t.Fatalf("expected Load() to reject JWT_TTL_HOURS=%q", val)
+			}
+		})
 	}
 }

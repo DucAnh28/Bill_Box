@@ -10,9 +10,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/DucAnh28/Bill_Box/backend/internal/auth"
 	"github.com/DucAnh28/Bill_Box/backend/internal/config"
 	"github.com/DucAnh28/Bill_Box/backend/internal/db"
 	"github.com/DucAnh28/Bill_Box/backend/internal/httpapi"
+	"github.com/DucAnh28/Bill_Box/backend/internal/mailer"
 )
 
 func main() {
@@ -25,7 +27,13 @@ func main() {
 	defer stop()
 
 	var store *db.Store
+	var authSvc *auth.Service
 	if cfg.DatabaseURL != "" {
+		tokenMgr, err := auth.NewTokenManager(cfg.JWTSecret, time.Duration(cfg.JWTTTLHours)*time.Hour)
+		if err != nil {
+			log.Fatalf("auth configuration error: %v", err)
+		}
+
 		dbCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		store, err = db.Open(dbCtx, cfg)
 		cancel()
@@ -34,11 +42,30 @@ func main() {
 		}
 		defer store.Close()
 		log.Printf("billbox: connected to PostgreSQL schema=%s (simple_protocol=%v)", cfg.DBSchema, cfg.ShouldUseSimpleProtocol())
+
+		authRepo := db.NewAuthRepo(store)
+		inviteMailer := mailer.NewAutoMailer(cfg)
+		authSvc = auth.NewService(authRepo, tokenMgr, inviteMailer, cfg.AppBaseURL)
+
+		if cfg.SeedAdminEmail != "" && cfg.SeedAdminPassword != "" {
+			seedCtx, seedCancel := context.WithTimeout(ctx, 15*time.Second)
+			err := authSvc.EnsureBootstrapAdmin(seedCtx, cfg.SeedAdminEmail, cfg.SeedAdminName, cfg.SeedAdminPassword)
+			seedCancel()
+			if err != nil {
+				log.Fatalf("bootstrap admin (%s): %v", cfg.SeedAdminEmail, err)
+			}
+			log.Printf("billbox: bootstrap admin verified (%s)", cfg.SeedAdminEmail)
+		} else if cfg.SeedAdminEmail != "" || cfg.SeedAdminPassword != "" {
+			log.Printf("billbox: warning: both SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD must be set to seed bootstrap admin")
+		}
 	} else {
 		log.Printf("billbox: DATABASE_URL is empty; starting without live DB (schema=%s)", cfg.DBSchema)
 	}
 
-	router := httpapi.NewRouter(cfg, store)
+	router := httpapi.NewRouter(cfg, httpapi.Dependencies{
+		DBHealth: store,
+		Auth:     authSvc,
+	})
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,

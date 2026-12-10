@@ -27,6 +27,40 @@ export interface User {
   updatedAt: string;
 }
 
+export interface UserInvite {
+  id: string;
+  email: string;
+  invitedBy: string;
+  expiresAt: string;
+  acceptedAt?: string;
+  createdAt: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: User;
+}
+
+export interface MeResponse {
+  user: User;
+}
+
+export interface AdminInviteResponse {
+  invite: UserInvite;
+}
+
+export interface AdminInvitesResponse {
+  invites: UserInvite[];
+}
+
+export interface AdminUserResponse {
+  user: User;
+}
+
+export interface AdminUsersResponse {
+  users: User[];
+}
+
 export interface Category {
   id: string;
   userId: string;
