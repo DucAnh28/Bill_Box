@@ -12,6 +12,7 @@ import (
 
 	"github.com/DucAnh28/Bill_Box/backend/internal/auth"
 	"github.com/DucAnh28/Bill_Box/backend/internal/config"
+	"github.com/DucAnh28/Bill_Box/backend/internal/ledger"
 	"github.com/DucAnh28/Bill_Box/backend/webdist"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -26,6 +27,7 @@ type DBHealthChecker interface {
 type Dependencies struct {
 	DBHealth DBHealthChecker
 	Auth     *auth.Service
+	Ledger   *ledger.Service
 }
 
 // HealthResponse is returned by GET /api/v1/health.
@@ -66,6 +68,21 @@ func NewRouter(cfg config.Config, deps Dependencies) http.Handler {
 			v1.Group(func(authed chi.Router) {
 				authed.Use(requireAuth(deps.Auth))
 				authed.Get("/auth/me", handleMe())
+
+				authed.Group(func(ledgerGroup chi.Router) {
+					ledgerGroup.Use(requireLedger(deps.Ledger))
+					ledgerGroup.Get("/categories", handleListCategories(deps.Ledger))
+					ledgerGroup.Post("/categories", handleCreateCategory(deps.Ledger))
+					ledgerGroup.Patch("/categories/{id}", handleUpdateCategory(deps.Ledger))
+					ledgerGroup.Delete("/categories/{id}", handleDeleteCategory(deps.Ledger))
+
+					ledgerGroup.Get("/transactions", handleListTransactions(deps.Ledger))
+					ledgerGroup.Post("/transactions", handleCreateTransaction(deps.Ledger))
+					ledgerGroup.Patch("/transactions/{id}", handleUpdateTransaction(deps.Ledger))
+					ledgerGroup.Delete("/transactions/{id}", handleDeleteTransaction(deps.Ledger))
+
+					ledgerGroup.Get("/dashboard/summary", handleDashboardSummary(deps.Ledger))
+				})
 
 				authed.Group(func(admin chi.Router) {
 					admin.Use(requireAdmin)

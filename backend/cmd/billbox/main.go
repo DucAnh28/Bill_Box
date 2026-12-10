@@ -14,6 +14,7 @@ import (
 	"github.com/DucAnh28/Bill_Box/backend/internal/config"
 	"github.com/DucAnh28/Bill_Box/backend/internal/db"
 	"github.com/DucAnh28/Bill_Box/backend/internal/httpapi"
+	"github.com/DucAnh28/Bill_Box/backend/internal/ledger"
 	"github.com/DucAnh28/Bill_Box/backend/internal/mailer"
 )
 
@@ -28,6 +29,7 @@ func main() {
 
 	var store *db.Store
 	var authSvc *auth.Service
+	var ledgerSvc *ledger.Service
 	if cfg.DatabaseURL != "" {
 		tokenMgr, err := auth.NewTokenManager(cfg.JWTSecret, time.Duration(cfg.JWTTTLHours)*time.Hour)
 		if err != nil {
@@ -46,6 +48,7 @@ func main() {
 		authRepo := db.NewAuthRepo(store)
 		inviteMailer := mailer.NewAutoMailer(cfg)
 		authSvc = auth.NewService(authRepo, tokenMgr, inviteMailer, cfg.AppBaseURL)
+		ledgerSvc = ledger.NewService(db.NewLedgerRepo(store))
 
 		if cfg.SeedAdminEmail != "" && cfg.SeedAdminPassword != "" {
 			seedCtx, seedCancel := context.WithTimeout(ctx, 15*time.Second)
@@ -65,6 +68,7 @@ func main() {
 	router := httpapi.NewRouter(cfg, httpapi.Dependencies{
 		DBHealth: store,
 		Auth:     authSvc,
+		Ledger:   ledgerSvc,
 	})
 
 	srv := &http.Server{
