@@ -383,6 +383,50 @@ func (r *LedgerRepo) FindCounterpartyRule(
 	return findCounterpartyRule(ctx, r.store, userID, txType, bank, account)
 }
 
+func (r *LedgerRepo) SyncDraftsForCounterpartyRule(
+	ctx context.Context,
+	userID domain.UserID,
+	rule domain.CounterpartyRule,
+) (int64, error) {
+	if rule.CategoryID != nil {
+		tag, err := r.store.Pool.Exec(ctx, `
+			UPDATE transactions
+			SET category_id = $5,
+			    merchant_or_counterparty = CASE WHEN $6 <> '' THEN $6 ELSE merchant_or_counterparty END,
+			    counterparty_bank = CASE WHEN counterparty_bank = '' AND $4 <> '' THEN $4 ELSE counterparty_bank END,
+			    suggestion_source = 'account_memory',
+			    updated_at = clock_timestamp()
+			WHERE user_id = $1
+			  AND status = 'draft_ai'
+			  AND type = $2
+			  AND counterparty_account = $3
+			  AND ($4 = '' OR counterparty_bank = '' OR counterparty_bank = $4)
+		`, userID, string(rule.Type), rule.CounterpartyAccount, rule.CounterpartyBank, *rule.CategoryID, rule.PreferredMerchant)
+		if err != nil {
+			return 0, fmt.Errorf("sync drafts for counterparty rule: %w", err)
+		}
+		return tag.RowsAffected(), nil
+	}
+
+	tag, err := r.store.Pool.Exec(ctx, `
+		UPDATE transactions
+		SET category_id = NULL,
+		    merchant_or_counterparty = CASE WHEN $5 <> '' THEN $5 ELSE merchant_or_counterparty END,
+		    counterparty_bank = CASE WHEN counterparty_bank = '' AND $4 <> '' THEN $4 ELSE counterparty_bank END,
+		    suggestion_source = 'account_memory',
+		    updated_at = clock_timestamp()
+		WHERE user_id = $1
+		  AND status = 'draft_ai'
+		  AND type = $2
+		  AND counterparty_account = $3
+		  AND ($4 = '' OR counterparty_bank = '' OR counterparty_bank = $4)
+	`, userID, string(rule.Type), rule.CounterpartyAccount, rule.CounterpartyBank, rule.PreferredMerchant)
+	if err != nil {
+		return 0, fmt.Errorf("sync drafts for counterparty rule: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
 func findCounterpartyRule(
 	ctx context.Context,
 	store *Store,

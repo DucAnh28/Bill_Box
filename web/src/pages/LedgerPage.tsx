@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type {
   Category,
   CounterpartyRule,
@@ -76,6 +76,10 @@ export function LedgerPage({
   const [newCounterpartyBank, setNewCounterpartyBank] = useState<string>('');
   const [newCounterpartyAccount, setNewCounterpartyAccount] = useState<string>('');
   const [suggestedRule, setSuggestedRule] = useState<CounterpartyRule | null>(null);
+  const [autoAppliedRule, setAutoAppliedRule] = useState<boolean>(false);
+  const categoryManualRef = useRef<boolean>(false);
+  const merchantManualRef = useRef<boolean>(false);
+  const bankManualRef = useRef<boolean>(false);
   const [newOccurredAt, setNewOccurredAt] = useState<string>(() => toVietnamDateTimeLocalValue());
   const [newNote, setNewNote] = useState<string>('');
   const [createError, setCreateError] = useState<string | null>(null);
@@ -195,15 +199,17 @@ export function LedgerPage({
     setConfirmingDelete(false);
   }, [selectedTx]);
 
-  // Lookup learned counterparty rule while typing full account number in Quick Entry.
+  // Lookup learned counterparty rule & auto-fill unedited fields while typing full STK in Quick Entry.
   useEffect(() => {
     if (!showCreateForm) {
       setSuggestedRule(null);
+      setAutoAppliedRule(false);
       return;
     }
     const cleanAccount = newCounterpartyAccount.replace(/[\s._-]/g, '');
     if (cleanAccount.length < 4) {
       setSuggestedRule(null);
+      setAutoAppliedRule(false);
       return;
     }
 
@@ -218,13 +224,33 @@ export function LedgerPage({
         controller.signal,
       )
         .then((resp) => {
-          if (!controller.signal.aborted) {
-            setSuggestedRule(resp.rule);
+          if (controller.signal.aborted) return;
+          const rule = resp.rule;
+          setSuggestedRule(rule);
+          if (!rule) {
+            setAutoAppliedRule(false);
+            return;
           }
+
+          let applied = false;
+          if (!categoryManualRef.current && rule.categoryId) {
+            setNewCategoryId(rule.categoryId);
+            applied = true;
+          }
+          if (!merchantManualRef.current && rule.preferredMerchant) {
+            setNewMerchant(rule.preferredMerchant);
+            applied = true;
+          }
+          if (!bankManualRef.current && rule.counterpartyBank) {
+            setNewCounterpartyBank(rule.counterpartyBank);
+            applied = true;
+          }
+          setAutoAppliedRule(applied);
         })
         .catch(() => {
           if (!controller.signal.aborted) {
             setSuggestedRule(null);
+            setAutoAppliedRule(false);
           }
         });
     }, 280);
@@ -261,6 +287,10 @@ export function LedgerPage({
         setNewOccurredAt(toVietnamDateTimeLocalValue());
         setCreateError(null);
       }
+      categoryManualRef.current = false;
+      merchantManualRef.current = false;
+      bankManualRef.current = false;
+      setAutoAppliedRule(false);
       return opening;
     });
   };
@@ -314,6 +344,10 @@ export function LedgerPage({
       setNewCounterpartyBank('');
       setNewCounterpartyAccount('');
       setSuggestedRule(null);
+      setAutoAppliedRule(false);
+      categoryManualRef.current = false;
+      merchantManualRef.current = false;
+      bankManualRef.current = false;
       setNewNote('');
       setNewOccurredAt(toVietnamDateTimeLocalValue());
       setShowCreateForm(false);
@@ -586,7 +620,10 @@ export function LedgerPage({
               <select
                 className="bb-input"
                 value={newCategoryId}
-                onChange={(e) => setNewCategoryId(e.target.value)}
+                onChange={(e) => {
+                  categoryManualRef.current = true;
+                  setNewCategoryId(e.target.value);
+                }}
                 disabled={creating}
               >
                 <option value="">Chưa phân loại</option>
@@ -605,7 +642,10 @@ export function LedgerPage({
                 className="bb-input"
                 placeholder="Cơm tấm, Grab, Lương tháng..."
                 value={newMerchant}
-                onChange={(e) => setNewMerchant(e.target.value)}
+                onChange={(e) => {
+                  merchantManualRef.current = true;
+                  setNewMerchant(e.target.value);
+                }}
                 maxLength={160}
                 disabled={creating}
               />
@@ -645,7 +685,10 @@ export function LedgerPage({
                 className="bb-input"
                 placeholder="Ví dụ: TCB, VCB, MB..."
                 value={newCounterpartyBank}
-                onChange={(e) => setNewCounterpartyBank(e.target.value)}
+                onChange={(e) => {
+                  bankManualRef.current = true;
+                  setNewCounterpartyBank(e.target.value);
+                }}
                 maxLength={32}
                 disabled={creating}
               />
@@ -673,7 +716,11 @@ export function LedgerPage({
               className="flex flex-wrap items-center justify-between gap-2.5 rounded-[14px] border border-[#A9E0C8] bg-[#D6F2E5]/70 px-3.5 py-2.5 text-[13px] font-semibold text-[#0D6B4A]"
             >
               <span className="min-w-0 flex-1">
-                Đã gặp STK này trước đây:{' '}
+                {autoAppliedRule &&
+                (!suggestedRule.categoryId || newCategoryId === suggestedRule.categoryId) &&
+                (!suggestedRule.preferredMerchant || newMerchant === suggestedRule.preferredMerchant)
+                  ? 'Đã tự động điền từ STK này: '
+                  : 'Đã gặp STK này trước đây: '}
                 <strong className="font-bold text-[#2E1F3D]">
                   {suggestedRule.preferredMerchant || 'Chưa đặt tên'}
                 </strong>{' '}
@@ -683,20 +730,26 @@ export function LedgerPage({
                     'Chưa phân loại'}
                 </strong>
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  if (suggestedRule.categoryId) setNewCategoryId(suggestedRule.categoryId);
-                  if (suggestedRule.preferredMerchant) setNewMerchant(suggestedRule.preferredMerchant);
-                  if (!newCounterpartyBank.trim() && suggestedRule.counterpartyBank) {
-                    setNewCounterpartyBank(suggestedRule.counterpartyBank);
-                  }
-                }}
-                className="bb-btn-secondary min-h-[34px] shrink-0 px-3 py-1 text-[12.5px]"
-              >
-                <CheckIcon size={14} />
-                <span>Áp dụng gợi ý</span>
-              </button>
+              {((suggestedRule.categoryId && newCategoryId !== suggestedRule.categoryId) ||
+                (suggestedRule.preferredMerchant && newMerchant !== suggestedRule.preferredMerchant) ||
+                (suggestedRule.counterpartyBank &&
+                  newCounterpartyBank.trim() !== suggestedRule.counterpartyBank)) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (suggestedRule.categoryId) setNewCategoryId(suggestedRule.categoryId);
+                    if (suggestedRule.preferredMerchant) setNewMerchant(suggestedRule.preferredMerchant);
+                    if (suggestedRule.counterpartyBank && !newCounterpartyBank.trim()) {
+                      setNewCounterpartyBank(suggestedRule.counterpartyBank);
+                    }
+                    setAutoAppliedRule(true);
+                  }}
+                  className="bb-btn-secondary min-h-[34px] shrink-0 px-3 py-1 text-[12.5px]"
+                >
+                  <CheckIcon size={14} />
+                  <span>Áp dụng gợi ý</span>
+                </button>
+              )}
             </div>
           )}
 
