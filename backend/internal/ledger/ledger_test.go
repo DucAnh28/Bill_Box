@@ -17,12 +17,14 @@ type stubLedgerRepo struct {
 	mu           sync.Mutex
 	categories   map[uuid.UUID]domain.Category
 	transactions map[uuid.UUID]domain.Transaction
+	rules        []domain.CounterpartyRule
 }
 
 func newStubLedgerRepo() *stubLedgerRepo {
 	return &stubLedgerRepo{
 		categories:   make(map[uuid.UUID]domain.Category),
 		transactions: make(map[uuid.UUID]domain.Transaction),
+		rules:        make([]domain.CounterpartyRule, 0),
 	}
 }
 
@@ -156,6 +158,8 @@ func (r *stubLedgerRepo) CreateTransaction(_ context.Context, userID domain.User
 		Status:                 input.Status,
 		AmountVND:              input.AmountVND,
 		MerchantOrCounterparty: input.MerchantOrCounterparty,
+		CounterpartyBank:       input.CounterpartyBank,
+		CounterpartyAccount:    input.CounterpartyAccount,
 		Note:                   input.Note,
 		OccurredAt:             input.OccurredAt,
 		CreatedAt:              now,
@@ -184,6 +188,12 @@ func (r *stubLedgerRepo) UpdateTransaction(_ context.Context, userID domain.User
 	if input.MerchantOrCounterparty != nil {
 		tx.MerchantOrCounterparty = *input.MerchantOrCounterparty
 	}
+	if input.CounterpartyBank != nil {
+		tx.CounterpartyBank = *input.CounterpartyBank
+	}
+	if input.CounterpartyAccount != nil {
+		tx.CounterpartyAccount = *input.CounterpartyAccount
+	}
 	if input.Note != nil {
 		tx.Note = *input.Note
 	}
@@ -196,6 +206,71 @@ func (r *stubLedgerRepo) UpdateTransaction(_ context.Context, userID domain.User
 	tx.UpdatedAt = time.Now().UTC()
 	r.transactions[txID] = tx
 	return tx, nil
+}
+
+func (r *stubLedgerRepo) UpsertCounterpartyRule(_ context.Context, userID domain.UserID, rule domain.CounterpartyRule) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now().UTC()
+	for i, existing := range r.rules {
+		if existing.UserID == userID &&
+			existing.Type == rule.Type &&
+			existing.CounterpartyBank == rule.CounterpartyBank &&
+			existing.CounterpartyAccount == rule.CounterpartyAccount {
+			existing.CategoryID = rule.CategoryID
+			existing.PreferredMerchant = rule.PreferredMerchant
+			existing.HitCount++
+			if !now.After(existing.LastUsedAt) {
+				now = existing.LastUsedAt.Add(time.Millisecond)
+			}
+			existing.LastUsedAt = now
+			existing.UpdatedAt = now
+			r.rules[i] = existing
+			return nil
+		}
+	}
+	for _, existing := range r.rules {
+		if !now.After(existing.LastUsedAt) {
+			now = existing.LastUsedAt.Add(time.Millisecond)
+		}
+	}
+	rule.ID = uuid.New()
+	rule.UserID = userID
+	rule.HitCount = 1
+	rule.LastUsedAt = now
+	rule.CreatedAt = now
+	rule.UpdatedAt = now
+	r.rules = append(r.rules, rule)
+	return nil
+}
+
+func (r *stubLedgerRepo) FindCounterpartyRule(
+	_ context.Context,
+	userID domain.UserID,
+	txType domain.TransactionType,
+	bank, account string,
+) (domain.CounterpartyRule, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var matches []domain.CounterpartyRule
+	for _, rule := range r.rules {
+		if rule.UserID != userID || rule.Type != txType || rule.CounterpartyAccount != account {
+			continue
+		}
+		if bank == "" || rule.CounterpartyBank == "" || rule.CounterpartyBank == bank {
+			matches = append(matches, rule)
+		}
+	}
+	if len(matches) == 0 {
+		return domain.CounterpartyRule{}, false, nil
+	}
+	sort.Slice(matches, func(i, j int) bool {
+		if !matches[i].LastUsedAt.Equal(matches[j].LastUsedAt) {
+			return matches[i].LastUsedAt.After(matches[j].LastUsedAt)
+		}
+		return (matches[i].CounterpartyBank == bank) && (matches[j].CounterpartyBank != bank)
+	})
+	return matches[0], true, nil
 }
 
 func (r *stubLedgerRepo) DeleteTransaction(_ context.Context, userID domain.UserID, txID uuid.UUID) error {
@@ -405,5 +480,92 @@ func TestDashboardSummaryVietnamTZAndConfirmedSeparation(t *testing.T) {
 	}
 	if len(summary.ExpenseByCategory) != 1 || summary.ExpenseByCategory[0].CategoryName != "Ăn uống" || summary.ExpenseByCategory[0].TotalVND != 65000 {
 		t.Fatalf("unexpected category spend breakdown: %+v", summary.ExpenseByCategory)
+	}
+}
+
+func TestCounterpartyMemoryAutoLearnAndRecencyOverride(t *testing.T) {
+	ctx := context.Background()
+	repo := newStubLedgerRepo()
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	svc := NewService(repo, WithClock(func() time.Time { return now }))
+
+	userA := uuid.New()
+	userB := uuid.New()
+
+	billsCat, _ := svc.CreateCategory(ctx, userA, CreateCategoryInput{Name: "Hóa đơn & Nhà ở", Type: domain.TransactionTypeExpense, Color: "#C23C26"})
+	shopCat, _ := svc.CreateCategory(ctx, userA, CreateCategoryInput{Name: "Mua sắm", Type: domain.TransactionTypeExpense, Color: "#8F4300"})
+
+	// Draft AI must NOT teach counterparty memory before confirmation.
+	draftTx, err := svc.CreateTransaction(ctx, userA, CreateTransactionInput{
+		Type:                   domain.TransactionTypeExpense,
+		AmountVND:              3500000,
+		MerchantOrCounterparty: "NGUYEN VAN A",
+		CounterpartyBank:       "Techcombank",
+		CounterpartyAccount:    "1903 6868 1234 56",
+		OccurredAt:             now,
+		Status:                 domain.TransactionStatusDraftAI,
+	})
+	if err != nil {
+		t.Fatalf("CreateTransaction draft failed: %v", err)
+	}
+	if draftTx.CounterpartyBank != "TCB" || draftTx.CounterpartyAccount != "19036868123456" {
+		t.Fatalf("expected normalized bank/account on draft, got bank=%q acct=%q", draftTx.CounterpartyBank, draftTx.CounterpartyAccount)
+	}
+	if rule, err := svc.LookupCounterpartyRule(ctx, userA, domain.TransactionTypeExpense, "TCB", "19036868123456"); err != nil || rule != nil {
+		t.Fatalf("expected no learned rule from draft_ai, got rule=%+v err=%v", rule, err)
+	}
+
+	// Confirming draft_ai learns both category and friendly merchant name.
+	confirmed := domain.TransactionStatusConfirmed
+	friendlyRent := "Tiền phòng trọ"
+	if _, err := svc.UpdateTransaction(ctx, userA, draftTx.ID, UpdateTransactionInput{
+		Status:                 &confirmed,
+		CategoryIDSet:          true,
+		CategoryID:             &billsCat.ID,
+		MerchantOrCounterparty: &friendlyRent,
+	}); err != nil {
+		t.Fatalf("UpdateTransaction confirm failed: %v", err)
+	}
+
+	learned, err := svc.LookupCounterpartyRule(ctx, userA, domain.TransactionTypeExpense, "TCB", "19036868123456")
+	if err != nil || learned == nil {
+		t.Fatalf("expected learned rule after confirm, got rule=%+v err=%v", learned, err)
+	}
+	if learned.CategoryID == nil || *learned.CategoryID != billsCat.ID || learned.PreferredMerchant != "Tiền phòng trọ" || learned.HitCount != 1 {
+		t.Fatalf("unexpected learned rule: %+v", learned)
+	}
+
+	// User edits confirmed tx later -> most recent edit MUST win cleanly.
+	updatedMerchant := "Tiền cọc đồ nội thất"
+	if _, err := svc.UpdateTransaction(ctx, userA, draftTx.ID, UpdateTransactionInput{
+		CategoryIDSet:          true,
+		CategoryID:             &shopCat.ID,
+		MerchantOrCounterparty: &updatedMerchant,
+	}); err != nil {
+		t.Fatalf("UpdateTransaction edit failed: %v", err)
+	}
+
+	latest, err := svc.LookupCounterpartyRule(ctx, userA, domain.TransactionTypeExpense, "", "19036868123456")
+	if err != nil || latest == nil {
+		t.Fatalf("expected updated rule after edit, got %+v err=%v", latest, err)
+	}
+	if latest.CategoryID == nil || *latest.CategoryID != shopCat.ID || latest.PreferredMerchant != "Tiền cọc đồ nội thất" || latest.HitCount != 2 {
+		t.Fatalf("expected latest edit to override rule, got %+v", latest)
+	}
+
+	// Cross-tenant isolation: User B gets nil for User A's account.
+	if leaked, err := svc.LookupCounterpartyRule(ctx, userB, domain.TransactionTypeExpense, "TCB", "19036868123456"); err != nil || leaked != nil {
+		t.Fatalf("expected nil rule for cross-tenant User B, got %+v err=%v", leaked, err)
+	}
+
+	// Over-length counterpartyAccount is rejected with ErrInvalidInput.
+	if _, err := svc.CreateTransaction(ctx, userA, CreateTransactionInput{
+		Type:                domain.TransactionTypeExpense,
+		AmountVND:           10000,
+		CounterpartyAccount: strings.Repeat("9", domain.MaxCounterpartyAccountRunes+1),
+		OccurredAt:          now,
+		Status:              domain.TransactionStatusConfirmed,
+	}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for overlong account, got %v", err)
 	}
 }

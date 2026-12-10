@@ -113,6 +113,10 @@ func (r *memoryReceiptRepo) ListUserCategories(_ context.Context, userID domain.
 	return append([]domain.Category(nil), r.categories[userID]...), nil
 }
 
+func (r *memoryReceiptRepo) FindCounterpartyRule(_ context.Context, _ domain.UserID, _ domain.TransactionType, _, _ string) (domain.CounterpartyRule, bool, error) {
+	return domain.CounterpartyRule{}, false, nil
+}
+
 func (r *memoryReceiptRepo) ClaimNextPendingJob(_ context.Context, maxAttempts int) (receipt.ClaimedJob, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -141,7 +145,21 @@ func (r *memoryReceiptRepo) CompleteJobWithDraftTransaction(_ context.Context, u
 	j.ErrorMessage = ""
 	r.jobs[jobID] = j
 	attID := txInput.AttachmentID
-	return domain.Transaction{ID: txID, UserID: userID, AttachmentID: &attID, Status: domain.TransactionStatusDraftAI}, j, nil
+	return domain.Transaction{
+		ID:                     txID,
+		UserID:                 userID,
+		CategoryID:             txInput.CategoryID,
+		Type:                   txInput.Type,
+		Status:                 domain.TransactionStatusDraftAI,
+		AmountVND:              txInput.AmountVND,
+		MerchantOrCounterparty: txInput.MerchantOrCounterparty,
+		CounterpartyBank:       txInput.CounterpartyBank,
+		CounterpartyAccount:    txInput.CounterpartyAccount,
+		SuggestionSource:       txInput.SuggestionSource,
+		Note:                   txInput.Note,
+		OccurredAt:             txInput.OccurredAt,
+		AttachmentID:           &attID,
+	}, j, nil
 }
 
 func (r *memoryReceiptRepo) FailReceiptJob(_ context.Context, userID domain.UserID, jobID uuid.UUID, errMsg string, _ json.RawMessage) (domain.ReceiptJob, error) {

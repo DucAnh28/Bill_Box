@@ -18,6 +18,8 @@ type LedgerRepo struct {
 	store *Store
 }
 
+const transactionSelectColumns = "id, user_id, category_id, type, status, amount_vnd, merchant_or_counterparty, counterparty_bank, counterparty_account, suggestion_source, note, occurred_at, attachment_id, created_at, updated_at"
+
 // NewLedgerRepo constructs a LedgerRepo backed by *Store.
 func NewLedgerRepo(store *Store) *LedgerRepo {
 	return &LedgerRepo{store: store}
@@ -177,7 +179,7 @@ func (r *LedgerRepo) ListTransactions(ctx context.Context, userID domain.UserID,
 	if filter.Query != "" {
 		pattern := "%" + escapeLikePattern(filter.Query) + "%"
 		args = append(args, pattern)
-		where = append(where, fmt.Sprintf(`(merchant_or_counterparty ILIKE $%d ESCAPE '\' OR note ILIKE $%d ESCAPE '\')`, len(args), len(args)))
+		where = append(where, fmt.Sprintf(`(merchant_or_counterparty ILIKE $%d ESCAPE '\' OR note ILIKE $%d ESCAPE '\' OR counterparty_bank ILIKE $%d ESCAPE '\' OR counterparty_account ILIKE $%d ESCAPE '\')`, len(args), len(args), len(args), len(args)))
 	}
 	if filter.Cursor != nil {
 		args = append(args, filter.Cursor.OccurredAt.UTC())
@@ -191,12 +193,12 @@ func (r *LedgerRepo) ListTransactions(ctx context.Context, userID domain.UserID,
 	limitIdx := len(args)
 
 	query := fmt.Sprintf(`
-		SELECT id, user_id, category_id, type, status, amount_vnd, merchant_or_counterparty, note, occurred_at, attachment_id, created_at, updated_at
+		SELECT %s
 		FROM transactions
 		WHERE %s
 		ORDER BY occurred_at DESC, id DESC
 		LIMIT $%d
-	`, strings.Join(where, " AND "), limitIdx)
+	`, transactionSelectColumns, strings.Join(where, " AND "), limitIdx)
 
 	rows, err := r.store.Pool.Query(ctx, query, args...)
 	if err != nil {
@@ -220,7 +222,7 @@ func (r *LedgerRepo) ListTransactions(ctx context.Context, userID domain.UserID,
 
 func (r *LedgerRepo) GetTransaction(ctx context.Context, userID domain.UserID, txID uuid.UUID) (domain.Transaction, error) {
 	row := r.store.Pool.QueryRow(ctx, `
-		SELECT id, user_id, category_id, type, status, amount_vnd, merchant_or_counterparty, note, occurred_at, attachment_id, created_at, updated_at
+		SELECT `+transactionSelectColumns+`
 		FROM transactions
 		WHERE user_id = $1 AND id = $2
 	`, userID, txID)
@@ -233,14 +235,16 @@ func (r *LedgerRepo) GetTransaction(ctx context.Context, userID domain.UserID, t
 }
 
 func (r *LedgerRepo) CreateTransaction(ctx context.Context, userID domain.UserID, input ledger.CreateTransactionInput) (domain.Transaction, error) {
-	cols := []string{"user_id", "type", "status", "amount_vnd", "merchant_or_counterparty", "note", "occurred_at"}
-	placeholders := []string{"$1", "$2", "$3", "$4", "$5", "$6", "$7"}
+	cols := []string{"user_id", "type", "status", "amount_vnd", "merchant_or_counterparty", "counterparty_bank", "counterparty_account", "note", "occurred_at"}
+	placeholders := []string{"$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9"}
 	args := []any{
 		userID,
 		string(input.Type),
 		string(input.Status),
 		input.AmountVND,
 		input.MerchantOrCounterparty,
+		input.CounterpartyBank,
+		input.CounterpartyAccount,
 		input.Note,
 		input.OccurredAt.UTC(),
 	}
@@ -254,8 +258,8 @@ func (r *LedgerRepo) CreateTransaction(ctx context.Context, userID domain.UserID
 	query := fmt.Sprintf(`
 		INSERT INTO transactions (%s)
 		VALUES (%s)
-		RETURNING id, user_id, category_id, type, status, amount_vnd, merchant_or_counterparty, note, occurred_at, attachment_id, created_at, updated_at
-	`, strings.Join(cols, ", "), strings.Join(placeholders, ", "))
+		RETURNING %s
+	`, strings.Join(cols, ", "), strings.Join(placeholders, ", "), transactionSelectColumns)
 
 	tx, err := scanTransaction(r.store.Pool.QueryRow(ctx, query, args...))
 	if err != nil {
@@ -293,6 +297,14 @@ func (r *LedgerRepo) UpdateTransaction(
 		args = append(args, *input.MerchantOrCounterparty)
 		setClauses = append(setClauses, fmt.Sprintf("merchant_or_counterparty = $%d", len(args)))
 	}
+	if input.CounterpartyBank != nil {
+		args = append(args, *input.CounterpartyBank)
+		setClauses = append(setClauses, fmt.Sprintf("counterparty_bank = $%d", len(args)))
+	}
+	if input.CounterpartyAccount != nil {
+		args = append(args, *input.CounterpartyAccount)
+		setClauses = append(setClauses, fmt.Sprintf("counterparty_account = $%d", len(args)))
+	}
 	if input.Note != nil {
 		args = append(args, *input.Note)
 		setClauses = append(setClauses, fmt.Sprintf("note = $%d", len(args)))
@@ -310,8 +322,8 @@ func (r *LedgerRepo) UpdateTransaction(
 		UPDATE transactions
 		SET %s
 		WHERE user_id = $1 AND id = $2
-		RETURNING id, user_id, category_id, type, status, amount_vnd, merchant_or_counterparty, note, occurred_at, attachment_id, created_at, updated_at
-	`, strings.Join(setClauses, ", "))
+		RETURNING %s
+	`, strings.Join(setClauses, ", "), transactionSelectColumns)
 
 	tx, err := scanTransaction(r.store.Pool.QueryRow(ctx, query, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -321,6 +333,84 @@ func (r *LedgerRepo) UpdateTransaction(
 		return domain.Transaction{}, fmt.Errorf("update transaction: %w", err)
 	}
 	return tx, nil
+}
+
+func (r *LedgerRepo) UpsertCounterpartyRule(ctx context.Context, userID domain.UserID, rule domain.CounterpartyRule) error {
+	var err error
+	if rule.CategoryID != nil {
+		_, err = r.store.Pool.Exec(ctx, `
+			INSERT INTO counterparty_rules (
+				user_id, tx_type, counterparty_bank, counterparty_account,
+				category_id, preferred_merchant, hit_count, last_used_at, created_at, updated_at
+			)
+			VALUES ($1, $2, $3, $4, $5, $6, 1, clock_timestamp(), clock_timestamp(), clock_timestamp())
+			ON CONFLICT (user_id, tx_type, counterparty_bank, counterparty_account)
+			DO UPDATE SET
+				category_id = EXCLUDED.category_id,
+				preferred_merchant = EXCLUDED.preferred_merchant,
+				hit_count = counterparty_rules.hit_count + 1,
+				last_used_at = clock_timestamp(),
+				updated_at = clock_timestamp()
+		`, userID, string(rule.Type), rule.CounterpartyBank, rule.CounterpartyAccount, *rule.CategoryID, rule.PreferredMerchant)
+	} else {
+		_, err = r.store.Pool.Exec(ctx, `
+			INSERT INTO counterparty_rules (
+				user_id, tx_type, counterparty_bank, counterparty_account,
+				category_id, preferred_merchant, hit_count, last_used_at, created_at, updated_at
+			)
+			VALUES ($1, $2, $3, $4, NULL, $5, 1, clock_timestamp(), clock_timestamp(), clock_timestamp())
+			ON CONFLICT (user_id, tx_type, counterparty_bank, counterparty_account)
+			DO UPDATE SET
+				category_id = NULL,
+				preferred_merchant = EXCLUDED.preferred_merchant,
+				hit_count = counterparty_rules.hit_count + 1,
+				last_used_at = clock_timestamp(),
+				updated_at = clock_timestamp()
+		`, userID, string(rule.Type), rule.CounterpartyBank, rule.CounterpartyAccount, rule.PreferredMerchant)
+	}
+	if err != nil {
+		return fmt.Errorf("upsert counterparty rule: %w", err)
+	}
+	return nil
+}
+
+func (r *LedgerRepo) FindCounterpartyRule(
+	ctx context.Context,
+	userID domain.UserID,
+	txType domain.TransactionType,
+	bank, account string,
+) (domain.CounterpartyRule, bool, error) {
+	return findCounterpartyRule(ctx, r.store, userID, txType, bank, account)
+}
+
+func findCounterpartyRule(
+	ctx context.Context,
+	store *Store,
+	userID domain.UserID,
+	txType domain.TransactionType,
+	bank, account string,
+) (domain.CounterpartyRule, bool, error) {
+	row := store.Pool.QueryRow(ctx, `
+		SELECT id, user_id, tx_type, counterparty_bank, counterparty_account, category_id, preferred_merchant, hit_count, last_used_at, created_at, updated_at
+		FROM counterparty_rules
+		WHERE user_id = $1
+		  AND tx_type = $2
+		  AND counterparty_account = $3
+		  AND ($4 = '' OR counterparty_bank = '' OR counterparty_bank = $4)
+		ORDER BY last_used_at DESC,
+		         CASE WHEN counterparty_bank = $4 THEN 0 ELSE 1 END ASC,
+		         updated_at DESC
+		LIMIT 1
+	`, userID, string(txType), account, bank)
+
+	rule, err := scanCounterpartyRule(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.CounterpartyRule{}, false, nil
+	}
+	if err != nil {
+		return domain.CounterpartyRule{}, false, fmt.Errorf("find counterparty rule: %w", err)
+	}
+	return rule, true, nil
 }
 
 func (r *LedgerRepo) DeleteTransaction(ctx context.Context, userID domain.UserID, txID uuid.UUID) error {
@@ -444,7 +534,7 @@ func scanCategory(row pgx.Row) (domain.Category, error) {
 
 func scanTransaction(row pgx.Row) (domain.Transaction, error) {
 	var tx domain.Transaction
-	var typ, status string
+	var typ, status, suggestionSource string
 	if err := row.Scan(
 		&tx.ID,
 		&tx.UserID,
@@ -453,6 +543,9 @@ func scanTransaction(row pgx.Row) (domain.Transaction, error) {
 		&status,
 		&tx.AmountVND,
 		&tx.MerchantOrCounterparty,
+		&tx.CounterpartyBank,
+		&tx.CounterpartyAccount,
+		&suggestionSource,
 		&tx.Note,
 		&tx.OccurredAt,
 		&tx.AttachmentID,
@@ -463,7 +556,30 @@ func scanTransaction(row pgx.Row) (domain.Transaction, error) {
 	}
 	tx.Type = domain.TransactionType(typ)
 	tx.Status = domain.TransactionStatus(status)
+	tx.SuggestionSource = domain.SuggestionSource(suggestionSource)
 	return tx, nil
+}
+
+func scanCounterpartyRule(row pgx.Row) (domain.CounterpartyRule, error) {
+	var rule domain.CounterpartyRule
+	var typ string
+	if err := row.Scan(
+		&rule.ID,
+		&rule.UserID,
+		&typ,
+		&rule.CounterpartyBank,
+		&rule.CounterpartyAccount,
+		&rule.CategoryID,
+		&rule.PreferredMerchant,
+		&rule.HitCount,
+		&rule.LastUsedAt,
+		&rule.CreatedAt,
+		&rule.UpdatedAt,
+	); err != nil {
+		return domain.CounterpartyRule{}, err
+	}
+	rule.Type = domain.TransactionType(typ)
+	return rule, nil
 }
 
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)

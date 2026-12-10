@@ -146,15 +146,61 @@ func (w *Worker) ProcessNext(ctx context.Context) (bool, error) {
 		}
 	}
 
-	// Step 5: Match category_hint strictly within userID's own categories of matching type.
-	matchedCatID := matchCategoryHint(finalized.CategoryHint, finalized.Type, categories)
+	// Step 5: Match learned counterparty rule first (user-owned recency-first Option B),
+	// then fall back to AI category_hint matching within userID's own categories.
+	categoryByID := make(map[uuid.UUID]domain.Category, len(categories))
+	for _, cat := range categories {
+		categoryByID[cat.ID] = cat
+	}
+
+	var matchedCatID *uuid.UUID
+	merchant := finalized.MerchantOrCounterparty
+	bank := domain.NormalizeCounterpartyBank(finalized.CounterpartyBank)
+	account := domain.NormalizeCounterpartyAccount(finalized.CounterpartyAccount)
+	suggestionSource := domain.SuggestionSourceNone
+
+	if domain.IsUsableCounterpartyAccountForMemory(account) {
+		rule, found, ruleErr := w.repo.FindCounterpartyRule(ctx, userID, finalized.Type, bank, account)
+		if ruleErr != nil {
+			w.logf("receipt worker: lookup counterparty rule failed: %v", ruleErr)
+		} else if found {
+			appliedMemory := false
+			if rule.CategoryID != nil {
+				if cat, ok := categoryByID[*rule.CategoryID]; ok && cat.Type == finalized.Type {
+					id := *rule.CategoryID
+					matchedCatID = &id
+					appliedMemory = true
+				}
+			}
+			if preferred := strings.TrimSpace(rule.PreferredMerchant); preferred != "" {
+				merchant = preferred
+				appliedMemory = true
+			}
+			if bank == "" && strings.TrimSpace(rule.CounterpartyBank) != "" {
+				bank = domain.NormalizeCounterpartyBank(rule.CounterpartyBank)
+			}
+			if appliedMemory {
+				suggestionSource = domain.SuggestionSourceAccountMemory
+			}
+		}
+	}
+
+	if matchedCatID == nil {
+		matchedCatID = matchCategoryHint(finalized.CategoryHint, finalized.Type, categories)
+		if matchedCatID != nil && suggestionSource == domain.SuggestionSourceNone {
+			suggestionSource = domain.SuggestionSourceAIHint
+		}
+	}
 
 	// Short TX #2: Insert draft_ai transaction + mark receipt job succeeded.
 	txInput := DraftTransactionInput{
 		CategoryID:             matchedCatID,
 		Type:                   finalized.Type,
 		AmountVND:              finalized.AmountVND,
-		MerchantOrCounterparty: finalized.MerchantOrCounterparty,
+		MerchantOrCounterparty: merchant,
+		CounterpartyBank:       bank,
+		CounterpartyAccount:    account,
+		SuggestionSource:       suggestionSource,
 		Note:                   finalized.Note,
 		OccurredAt:             occurredAtUTC,
 		AttachmentID:           claimed.Attachment.ID,

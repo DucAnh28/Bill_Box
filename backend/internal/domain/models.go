@@ -37,6 +37,14 @@ const (
 	TransactionStatusConfirmed TransactionStatus = "confirmed"
 )
 
+type SuggestionSource string
+
+const (
+	SuggestionSourceNone          SuggestionSource = ""
+	SuggestionSourceAccountMemory SuggestionSource = "account_memory"
+	SuggestionSourceAIHint        SuggestionSource = "ai_hint"
+)
+
 type ReceiptJobStatus string
 
 const (
@@ -108,11 +116,29 @@ type Transaction struct {
 	Status                 TransactionStatus `json:"status"`
 	AmountVND              int64             `json:"amountVnd"`
 	MerchantOrCounterparty string            `json:"merchantOrCounterparty"`
+	CounterpartyBank       string            `json:"counterpartyBank,omitempty"`
+	CounterpartyAccount    string            `json:"counterpartyAccount,omitempty"`
+	SuggestionSource       SuggestionSource  `json:"suggestionSource,omitempty"`
 	Note                   string            `json:"note"`
 	OccurredAt             time.Time         `json:"occurredAt"`
 	AttachmentID           *uuid.UUID        `json:"attachmentId,omitempty"`
 	CreatedAt              time.Time         `json:"createdAt"`
 	UpdatedAt              time.Time         `json:"updatedAt"`
+}
+
+// CounterpartyRule stores user-learned category and friendly counterparty defaults for an account number.
+type CounterpartyRule struct {
+	ID                  uuid.UUID       `json:"id"`
+	UserID              UserID          `json:"userId"`
+	Type                TransactionType `json:"type"`
+	CounterpartyBank    string          `json:"counterpartyBank,omitempty"`
+	CounterpartyAccount string          `json:"counterpartyAccount"`
+	CategoryID          *uuid.UUID      `json:"categoryId,omitempty"`
+	PreferredMerchant   string          `json:"preferredMerchant,omitempty"`
+	HitCount            int             `json:"hitCount"`
+	LastUsedAt          time.Time       `json:"lastUsedAt"`
+	CreatedAt           time.Time       `json:"createdAt"`
+	UpdatedAt           time.Time       `json:"updatedAt"`
 }
 
 type ReceiptJob struct {
@@ -133,6 +159,8 @@ type ReceiptExtractionResult struct {
 	AmountVND              int64           `json:"amount_vnd"`
 	CategoryHint           string          `json:"category_hint"`
 	MerchantOrCounterparty string          `json:"merchant_or_counterparty"`
+	CounterpartyBank       string          `json:"counterparty_bank,omitempty"`
+	CounterpartyAccount    string          `json:"counterparty_account,omitempty"`
 	OccurredAt             string          `json:"occurred_at"`
 	Note                   string          `json:"note"`
 	Confidence             float64         `json:"confidence"`

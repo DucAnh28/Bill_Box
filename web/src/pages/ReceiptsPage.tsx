@@ -19,6 +19,7 @@ import {
   uploadReceipt,
 } from '../lib/api';
 import {
+  formatCounterpartyAccount,
   formatDateShortVi,
   formatVnd,
   fromVietnamDateTimeLocalValue,
@@ -114,6 +115,8 @@ export function ReceiptsPage({
   const [amountInput, setAmountInput] = useState<string>('');
   const [categoryId, setCategoryId] = useState<string>('');
   const [merchant, setMerchant] = useState<string>('');
+  const [counterpartyBank, setCounterpartyBank] = useState<string>('');
+  const [counterpartyAccount, setCounterpartyAccount] = useState<string>('');
   const [occurredAtLocal, setOccurredAtLocal] = useState<string>('');
   const [note, setNote] = useState<string>('');
   const [formError, setFormError] = useState<string | null>(null);
@@ -378,6 +381,8 @@ export function ReceiptsPage({
     setAmountInput(String(activeDraft.amountVnd));
     setCategoryId(activeDraft.categoryId ?? '');
     setMerchant(activeDraft.merchantOrCounterparty);
+    setCounterpartyBank(activeDraft.counterpartyBank ?? '');
+    setCounterpartyAccount(activeDraft.counterpartyAccount ?? '');
     setOccurredAtLocal(toVietnamDateTimeLocalValue(activeDraft.occurredAt));
     setNote(activeDraft.note);
     setFormError(null);
@@ -427,6 +432,8 @@ export function ReceiptsPage({
         amountVnd: parsedAmount,
         categoryId: categoryId || null,
         merchantOrCounterparty: merchant.trim(),
+        counterpartyBank: counterpartyBank.trim(),
+        counterpartyAccount: counterpartyAccount.trim(),
         occurredAt: fromVietnamDateTimeLocalValue(occurredAtLocal),
         note: note.trim(),
         status: 'confirmed',
@@ -829,14 +836,27 @@ export function ReceiptsPage({
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5 text-[13px] text-[#5C4A6B]">
-                    <span
-                      className="inline-block h-2 w-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: cat?.color || '#7A5C9A' }}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">{cat?.name ?? 'Chưa phân loại'}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-[13px] text-[#5C4A6B]">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className="inline-block h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: cat?.color || '#7A5C9A' }}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{cat?.name ?? 'Chưa phân loại'}</span>
+                    </div>
+                    {tx.suggestionSource === 'account_memory' && (
+                      <span className="inline-flex shrink-0 rounded-full bg-[#D6F2E5] px-2 py-0.5 text-[12px] font-bold text-[#0D6B4A]">
+                        Gợi ý từ STK
+                      </span>
+                    )}
                   </div>
+
+                  {(tx.counterpartyAccount || tx.counterpartyBank) && (
+                    <div className="bb-num break-all text-[12.5px] font-semibold text-[#44335A]">
+                      STK: {formatCounterpartyAccount(tx.counterpartyBank, tx.counterpartyAccount)}
+                    </div>
+                  )}
                 </button>
               );
             })}
@@ -897,6 +917,18 @@ export function ReceiptsPage({
                 >
                   <AlertIcon size={17} className="mt-0.5 shrink-0" />
                   <span>{formError}</span>
+                </div>
+              )}
+
+              {activeDraft.suggestionSource === 'account_memory' && (
+                <div
+                  role="status"
+                  className="flex items-start gap-2.5 rounded-[14px] border border-[#A9E0C8] bg-[#D6F2E5]/70 px-3.5 py-2.5 text-[13px] font-semibold text-[#0D6B4A]"
+                >
+                  <CheckIcon size={16} className="mt-0.5 shrink-0" />
+                  <span className="min-w-0">
+                    Đã tự động gợi ý danh mục &amp; tên đối tác từ lần xác nhận gần nhất với STK này.
+                  </span>
                 </div>
               )}
 
@@ -1024,6 +1056,42 @@ export function ReceiptsPage({
                     />
                   </label>
                 </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[13.5px] font-semibold text-[#44335A]">Ngân hàng nhận</span>
+                    <input
+                      type="text"
+                      className="bb-input"
+                      value={counterpartyBank}
+                      onChange={(e) => setCounterpartyBank(e.target.value)}
+                      placeholder="Ví dụ: TCB, VCB, MB, BIDV..."
+                      maxLength={32}
+                      disabled={saving}
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[13.5px] font-semibold text-[#44335A]">
+                      Số tài khoản nhận (đầy đủ)
+                    </span>
+                    <input
+                      type="text"
+                      className="bb-input bb-num font-semibold"
+                      value={counterpartyAccount}
+                      onChange={(e) => setCounterpartyAccount(e.target.value)}
+                      placeholder="Ví dụ: 19036868123456"
+                      maxLength={40}
+                      disabled={saving}
+                    />
+                  </label>
+                </div>
+
+                {counterpartyAccount.trim().length >= 4 && (
+                  <p className="-mt-2 text-[12.5px] text-[#5C4A6B]">
+                    Khi xác nhận hoặc sửa lại, BillBox sẽ tự nhớ danh mục &amp; tên đối tác gần nhất cho số tài khoản này.
+                  </p>
+                )}
 
                 <label className="flex flex-col gap-1.5">
                   <span className="text-[13.5px] font-semibold text-[#44335A]">Ghi chú</span>

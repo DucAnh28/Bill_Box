@@ -68,6 +68,8 @@ type CreateTransactionInput struct {
 	AmountVND              int64
 	CategoryID             *uuid.UUID
 	MerchantOrCounterparty string
+	CounterpartyBank       string
+	CounterpartyAccount    string
 	Note                   string
 	OccurredAt             time.Time
 	Status                 domain.TransactionStatus
@@ -80,6 +82,8 @@ type UpdateTransactionInput struct {
 	CategoryIDSet          bool
 	CategoryID             *uuid.UUID
 	MerchantOrCounterparty *string
+	CounterpartyBank       *string
+	CounterpartyAccount    *string
 	Note                   *string
 	OccurredAt             *time.Time
 	Status                 *domain.TransactionStatus
@@ -112,6 +116,8 @@ type Repository interface {
 	CreateTransaction(ctx context.Context, userID domain.UserID, input CreateTransactionInput) (domain.Transaction, error)
 	UpdateTransaction(ctx context.Context, userID domain.UserID, txID uuid.UUID, input UpdateTransactionInput) (domain.Transaction, error)
 	DeleteTransaction(ctx context.Context, userID domain.UserID, txID uuid.UUID) error
+	UpsertCounterpartyRule(ctx context.Context, userID domain.UserID, rule domain.CounterpartyRule) error
+	FindCounterpartyRule(ctx context.Context, userID domain.UserID, txType domain.TransactionType, bank, account string) (domain.CounterpartyRule, bool, error)
 
 	SumConfirmedByMonth(ctx context.Context, userID domain.UserID, startUTC, endUTC time.Time) ([]MonthlyBucketTotal, error)
 	SummarizeDrafts(ctx context.Context, userID domain.UserID) (DraftAggregate, error)
@@ -299,6 +305,14 @@ func (s *Service) CreateTransaction(ctx context.Context, userID domain.UserID, i
 	if err != nil {
 		return domain.Transaction{}, err
 	}
+	bank, err := normalizeCounterpartyBankInput(input.CounterpartyBank)
+	if err != nil {
+		return domain.Transaction{}, err
+	}
+	account, err := normalizeCounterpartyAccountInput(input.CounterpartyAccount)
+	if err != nil {
+		return domain.Transaction{}, err
+	}
 	note, err := normalizeTextField("note", input.Note, maxNoteRunes)
 	if err != nil {
 		return domain.Transaction{}, err
@@ -313,15 +327,24 @@ func (s *Service) CreateTransaction(ctx context.Context, userID domain.UserID, i
 		}
 	}
 
-	return s.repo.CreateTransaction(ctx, userID, CreateTransactionInput{
+	created, err := s.repo.CreateTransaction(ctx, userID, CreateTransactionInput{
 		Type:                   input.Type,
 		AmountVND:              input.AmountVND,
 		CategoryID:             input.CategoryID,
 		MerchantOrCounterparty: merchant,
+		CounterpartyBank:       bank,
+		CounterpartyAccount:    account,
 		Note:                   note,
 		OccurredAt:             input.OccurredAt.UTC(),
 		Status:                 status,
 	})
+	if err != nil {
+		return domain.Transaction{}, err
+	}
+	if err := s.learnCounterpartyRule(ctx, userID, created); err != nil {
+		return domain.Transaction{}, err
+	}
+	return created, nil
 }
 
 func (s *Service) UpdateTransaction(ctx context.Context, userID domain.UserID, txID uuid.UUID, input UpdateTransactionInput) (domain.Transaction, error) {
@@ -329,6 +352,8 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID domain.UserID, t
 		input.AmountVND == nil &&
 		!input.CategoryIDSet &&
 		input.MerchantOrCounterparty == nil &&
+		input.CounterpartyBank == nil &&
+		input.CounterpartyAccount == nil &&
 		input.Note == nil &&
 		input.OccurredAt == nil &&
 		input.Status == nil {
@@ -376,6 +401,20 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID domain.UserID, t
 		}
 		sanitized.MerchantOrCounterparty = &m
 	}
+	if input.CounterpartyBank != nil {
+		b, err := normalizeCounterpartyBankInput(*input.CounterpartyBank)
+		if err != nil {
+			return domain.Transaction{}, err
+		}
+		sanitized.CounterpartyBank = &b
+	}
+	if input.CounterpartyAccount != nil {
+		a, err := normalizeCounterpartyAccountInput(*input.CounterpartyAccount)
+		if err != nil {
+			return domain.Transaction{}, err
+		}
+		sanitized.CounterpartyAccount = &a
+	}
 	if input.Note != nil {
 		n, err := normalizeTextField("note", *input.Note, maxNoteRunes)
 		if err != nil {
@@ -396,7 +435,78 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID domain.UserID, t
 		}
 	}
 
-	return s.repo.UpdateTransaction(ctx, userID, txID, sanitized)
+	updated, err := s.repo.UpdateTransaction(ctx, userID, txID, sanitized)
+	if err != nil {
+		return domain.Transaction{}, err
+	}
+	if err := s.learnCounterpartyRule(ctx, userID, updated); err != nil {
+		return domain.Transaction{}, err
+	}
+	return updated, nil
+}
+
+// LookupCounterpartyRule fetches the most recently confirmed counterparty rule belonging exclusively to userID.
+func (s *Service) LookupCounterpartyRule(
+	ctx context.Context,
+	userID domain.UserID,
+	txType domain.TransactionType,
+	bank, account string,
+) (*domain.CounterpartyRule, error) {
+	if !isValidTxType(txType) {
+		return nil, fmt.Errorf("%w: type must be income or expense", domain.ErrInvalidInput)
+	}
+	normBank := domain.NormalizeCounterpartyBank(bank)
+	normAccount := domain.NormalizeCounterpartyAccount(account)
+	if !domain.IsUsableCounterpartyAccountForMemory(normAccount) {
+		return nil, nil
+	}
+
+	rule, found, err := s.repo.FindCounterpartyRule(ctx, userID, txType, normBank, normAccount)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, nil
+	}
+
+	if rule.CategoryID != nil {
+		cat, err := s.repo.GetCategory(ctx, userID, *rule.CategoryID)
+		if err != nil {
+			if errors.Is(err, domain.ErrNotFound) {
+				rule.CategoryID = nil
+			} else {
+				return nil, err
+			}
+		} else if cat.Type != txType {
+			rule.CategoryID = nil
+		}
+	}
+
+	if rule.CategoryID == nil && strings.TrimSpace(rule.PreferredMerchant) == "" {
+		return nil, nil
+	}
+	return &rule, nil
+}
+
+func (s *Service) learnCounterpartyRule(ctx context.Context, userID domain.UserID, tx domain.Transaction) error {
+	if tx.Status != domain.TransactionStatusConfirmed {
+		return nil
+	}
+	account := domain.NormalizeCounterpartyAccount(tx.CounterpartyAccount)
+	if !domain.IsUsableCounterpartyAccountForMemory(account) {
+		return nil
+	}
+	preferred := strings.TrimSpace(tx.MerchantOrCounterparty)
+	if tx.CategoryID == nil && preferred == "" {
+		return nil
+	}
+	return s.repo.UpsertCounterpartyRule(ctx, userID, domain.CounterpartyRule{
+		Type:                tx.Type,
+		CounterpartyBank:    domain.NormalizeCounterpartyBank(tx.CounterpartyBank),
+		CounterpartyAccount: account,
+		CategoryID:          tx.CategoryID,
+		PreferredMerchant:   preferred,
+	})
 }
 
 func (s *Service) DeleteTransaction(ctx context.Context, userID domain.UserID, txID uuid.UUID) error {
@@ -520,4 +630,20 @@ func normalizeTextField(field, raw string, maxRunes int) (string, error) {
 		return "", fmt.Errorf("%w: %s must be at most %d characters", domain.ErrInvalidInput, field, maxRunes)
 	}
 	return trimmed, nil
+}
+
+func normalizeCounterpartyBankInput(raw string) (string, error) {
+	trimmed, err := normalizeTextField("counterpartyBank", raw, domain.MaxCounterpartyBankRunes)
+	if err != nil {
+		return "", err
+	}
+	return domain.NormalizeCounterpartyBank(trimmed), nil
+}
+
+func normalizeCounterpartyAccountInput(raw string) (string, error) {
+	trimmed, err := normalizeTextField("counterpartyAccount", raw, domain.MaxCounterpartyAccountRunes)
+	if err != nil {
+		return "", err
+	}
+	return domain.NormalizeCounterpartyAccount(trimmed), nil
 }

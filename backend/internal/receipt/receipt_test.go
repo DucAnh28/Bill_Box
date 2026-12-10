@@ -59,6 +59,17 @@ func TestParseAndValidateExtraction(t *testing.T) {
 		}
 	})
 
+	t.Run("bank transfer with counterparty bank and account", func(t *testing.T) {
+		raw := `{"type":"expense","amount_vnd":3500000,"category_hint":"Khác","merchant_or_counterparty":"NGUYEN VAN A","counterparty_bank":"Techcombank","counterparty_account":"1903 6868-1234 56","occurred_at":"2026-12-10T10:00:00+07:00","note":"CK nhanh 24/7","confidence":0.96}`
+		res, _, err := ParseExtractionJSON(raw)
+		if err != nil {
+			t.Fatalf("ParseExtractionJSON failed: %v", err)
+		}
+		if res.CounterpartyBank != "TCB" || res.CounterpartyAccount != "19036868123456" {
+			t.Fatalf("expected normalized TCB / 19036868123456, got bank=%q account=%q", res.CounterpartyBank, res.CounterpartyAccount)
+		}
+	})
+
 	t.Run("missing occurred_at falls back to upload timestamp and lowers confidence", func(t *testing.T) {
 		raw := `{"type":"expense","amount_vnd":45000,"category_hint":"Ăn uống","merchant_or_counterparty":"Bún Bò","occurred_at":"","note":"","confidence":0.9}`
 		res, _, err := ParseExtractionJSON(raw)
@@ -166,6 +177,7 @@ type memoryReceiptRepo struct {
 	jobs         map[uuid.UUID]domain.ReceiptJob
 	transactions map[uuid.UUID]domain.Transaction
 	categories   map[domain.UserID][]domain.Category
+	rules        []domain.CounterpartyRule
 	failCreate   bool
 }
 
@@ -175,6 +187,7 @@ func newMemoryReceiptRepo() *memoryReceiptRepo {
 		jobs:         make(map[uuid.UUID]domain.ReceiptJob),
 		transactions: make(map[uuid.UUID]domain.Transaction),
 		categories:   make(map[domain.UserID][]domain.Category),
+		rules:        make([]domain.CounterpartyRule, 0),
 	}
 }
 
@@ -255,6 +268,35 @@ func (r *memoryReceiptRepo) ListUserCategories(_ context.Context, userID domain.
 	return append([]domain.Category(nil), r.categories[userID]...), nil
 }
 
+func (r *memoryReceiptRepo) FindCounterpartyRule(
+	_ context.Context,
+	userID domain.UserID,
+	txType domain.TransactionType,
+	bank, account string,
+) (domain.CounterpartyRule, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var matches []domain.CounterpartyRule
+	for _, rule := range r.rules {
+		if rule.UserID != userID || rule.Type != txType || rule.CounterpartyAccount != account {
+			continue
+		}
+		if bank == "" || rule.CounterpartyBank == "" || rule.CounterpartyBank == bank {
+			matches = append(matches, rule)
+		}
+	}
+	if len(matches) == 0 {
+		return domain.CounterpartyRule{}, false, nil
+	}
+	sort.Slice(matches, func(i, j int) bool {
+		if !matches[i].LastUsedAt.Equal(matches[j].LastUsedAt) {
+			return matches[i].LastUsedAt.After(matches[j].LastUsedAt)
+		}
+		return (matches[i].CounterpartyBank == bank) && (matches[j].CounterpartyBank != bank)
+	})
+	return matches[0], true, nil
+}
+
 func (r *memoryReceiptRepo) ClaimNextPendingJob(_ context.Context, maxAttempts int) (ClaimedJob, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -294,6 +336,9 @@ func (r *memoryReceiptRepo) CompleteJobWithDraftTransaction(_ context.Context, u
 		Status:                 domain.TransactionStatusDraftAI,
 		AmountVND:              txInput.AmountVND,
 		MerchantOrCounterparty: txInput.MerchantOrCounterparty,
+		CounterpartyBank:       txInput.CounterpartyBank,
+		CounterpartyAccount:    txInput.CounterpartyAccount,
+		SuggestionSource:       txInput.SuggestionSource,
 		Note:                   txInput.Note,
 		OccurredAt:             txInput.OccurredAt,
 		AttachmentID:           &attID,
@@ -476,5 +521,115 @@ func TestWorkerSuccessFailureRetryAndColdReload(t *testing.T) {
 	closeErr := resolved.Content.Close()
 	if readErr != nil || closeErr != nil || !bytes.Equal(gotBytes, coldPayload) {
 		t.Fatalf("cold reload bytes mismatch: len=%d readErr=%v closeErr=%v", len(gotBytes), readErr, closeErr)
+	}
+}
+
+func TestWorkerCounterpartyMemoryOptionBAndTenantIsolation(t *testing.T) {
+	ctx := context.Background()
+	local := storage.NewLocalFileStore(t.TempDir())
+	drive := &mockDriveSyncer{files: make(map[string][]byte)}
+	repo := newMemoryReceiptRepo()
+
+	userA := uuid.New()
+	userB := uuid.New()
+
+	foodCatA := uuid.New()
+	billsCatA := uuid.New()
+	foodCatB := uuid.New()
+	repo.categories[userA] = []domain.Category{
+		{ID: foodCatA, UserID: userA, Name: "Ăn uống", Type: domain.TransactionTypeExpense},
+		{ID: billsCatA, UserID: userA, Name: "Hóa đơn & Nhà ở", Type: domain.TransactionTypeExpense},
+	}
+	repo.categories[userB] = []domain.Category{
+		{ID: foodCatB, UserID: userB, Name: "Ăn uống", Type: domain.TransactionTypeExpense},
+	}
+
+	repo.rules = append(repo.rules, domain.CounterpartyRule{
+		ID:                  uuid.New(),
+		UserID:              userA,
+		Type:                domain.TransactionTypeExpense,
+		CounterpartyBank:    "TCB",
+		CounterpartyAccount: "19036868123456",
+		CategoryID:          &billsCatA,
+		PreferredMerchant:   "Tiền phòng trọ",
+		HitCount:            2,
+		LastUsedAt:          time.Now().UTC(),
+	})
+
+	svc := NewService(repo, local, drive)
+	upA, err := svc.UploadReceipt(ctx, userA, "tcb-a.webp", "image/webp", testWebPBytes())
+	if err != nil {
+		t.Fatalf("UploadReceipt A: %v", err)
+	}
+	upB, err := svc.UploadReceipt(ctx, userB, "tcb-b.webp", "image/webp", testWebPBytes())
+	if err != nil {
+		t.Fatalf("UploadReceipt B: %v", err)
+	}
+	upMasked, err := svc.UploadReceipt(ctx, userA, "masked.webp", "image/webp", testWebPBytes())
+	if err != nil {
+		t.Fatalf("UploadReceipt masked: %v", err)
+	}
+
+	callIdx := 0
+	provider := &mockAIProvider{
+		fn: func(_ context.Context, _ []byte, _ string, _ []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error) {
+			callIdx++
+			if callIdx == 3 {
+				// Masked account must NOT trigger counterparty memory lookup.
+				return domain.ReceiptExtractionResult{
+					Type:                   domain.TransactionTypeExpense,
+					AmountVND:              120000,
+					CategoryHint:           "Ăn uống",
+					MerchantOrCounterparty: "NGUYEN VAN A",
+					CounterpartyBank:       "TCB",
+					CounterpartyAccount:    "****3456",
+					OccurredAt:             "2026-12-10T10:00:00+07:00",
+					Confidence:             0.90,
+				}, json.RawMessage(`{"amount_vnd":120000}`), nil
+			}
+			// Bank omitted on receipt B/A transfer; AI guesses "Ăn uống" + raw holder "NGUYEN VAN A".
+			return domain.ReceiptExtractionResult{
+				Type:                   domain.TransactionTypeExpense,
+				AmountVND:              3500000,
+				CategoryHint:           "Ăn uống",
+				MerchantOrCounterparty: "NGUYEN VAN A",
+				CounterpartyBank:       "",
+				CounterpartyAccount:    "1903 6868 1234 56",
+				OccurredAt:             "2026-12-10T10:00:00+07:00",
+				Note:                   "Chuyen khoan",
+				Confidence:             0.95,
+			}, json.RawMessage(`{"amount_vnd":3500000}`), nil
+		},
+	}
+
+	worker := NewWorker(repo, local, drive, provider, WithWorkerLogger(func(string, ...any) {}))
+	for i := 0; i < 3; i++ {
+		if ok, err := worker.ProcessNext(ctx); err != nil || !ok {
+			t.Fatalf("ProcessNext #%d expected (true, nil), got (%v, %v)", i+1, ok, err)
+		}
+	}
+
+	jobA, _ := svc.GetJob(ctx, userA, upA.Job.ID)
+	txA := repo.transactions[*jobA.TransactionID]
+	if txA.CategoryID == nil || *txA.CategoryID != billsCatA ||
+		txA.MerchantOrCounterparty != "Tiền phòng trọ" ||
+		txA.CounterpartyBank != "TCB" ||
+		txA.CounterpartyAccount != "19036868123456" ||
+		txA.SuggestionSource != domain.SuggestionSourceAccountMemory {
+		t.Fatalf("expected Option B counterparty memory applied for User A, got %+v", txA)
+	}
+
+	jobB, _ := svc.GetJob(ctx, userB, upB.Job.ID)
+	txB := repo.transactions[*jobB.TransactionID]
+	if txB.CategoryID == nil || *txB.CategoryID != foodCatB ||
+		txB.MerchantOrCounterparty != "NGUYEN VAN A" ||
+		txB.SuggestionSource != domain.SuggestionSourceAIHint {
+		t.Fatalf("expected zero leak + AI fallback for User B, got %+v", txB)
+	}
+
+	jobMasked, _ := svc.GetJob(ctx, userA, upMasked.Job.ID)
+	txMasked := repo.transactions[*jobMasked.TransactionID]
+	if txMasked.SuggestionSource != domain.SuggestionSourceAIHint || txMasked.MerchantOrCounterparty != "NGUYEN VAN A" {
+		t.Fatalf("expected masked account to skip account_memory, got %+v", txMasked)
 	}
 }

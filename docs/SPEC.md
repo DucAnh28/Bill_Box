@@ -188,11 +188,12 @@ Requires `role == "admin"`. Never touches `categories`, `transactions`, `attachm
 - **`PATCH /api/v1/categories/{id}`** — Updates caller-owned category.
 - **`DELETE /api/v1/categories/{id}`** — Deletes caller-owned category (transactions keep `category_id = NULL`).
 
-### 5.5. Transactions & Dashboard Summary (Phase 2 — User-Scoped)
-- **`GET /api/v1/transactions`** — Query params: `from`, `to`, `type`, `status`, `categoryId` (hoặc `uncategorized`), `q`, `limit`, `cursor`. Returns `{ "transactions": [...], "nextCursor": "..." }` scoped to authenticated user.
-- **`POST /api/v1/transactions`** — Body: `{ "type", "amountVnd", "categoryId", "merchantOrCounterparty", "note", "occurredAt", "status" }` → `201 Created`. Validates `amountVnd > 0` and caller ownership of `categoryId`.
-- **`PATCH /api/v1/transactions/{id}`** — Edits caller-owned fields (supports `"categoryId": null`) and/or transitions `draft_ai` → `confirmed`.
+### 5.5. Transactions, Counterparty Memory & Dashboard Summary (Phase 2 — User-Scoped)
+- **`GET /api/v1/transactions`** — Query params: `from`, `to`, `type`, `status`, `categoryId` (hoặc `uncategorized`), `q` (tìm theo đối tác, ghi chú, ngân hàng hoặc số tài khoản nhận), `limit`, `cursor`. Returns `{ "transactions": [...], "nextCursor": "..." }` scoped to authenticated user.
+- **`POST /api/v1/transactions`** — Body: `{ "type", "amountVnd", "categoryId", "merchantOrCounterparty", "counterpartyBank", "counterpartyAccount", "note", "occurredAt", "status" }` → `201 Created`. Validates `amountVnd > 0` and caller ownership of `categoryId`; if `status == "confirmed"` and full `counterpartyAccount` is present, updates user's `counterparty_rules` with the latest edited category & counterparty label.
+- **`PATCH /api/v1/transactions/{id}`** — Edits caller-owned fields (supports `"categoryId": null`, `counterpartyBank`, `counterpartyAccount`) and/or transitions `draft_ai` → `confirmed`, updating `counterparty_rules` to the caller's most recent edit.
 - **`DELETE /api/v1/transactions/{id}`** — Deletes caller-owned transaction (`204 No Content`).
+- **`GET /api/v1/counterparty-rules/lookup`** — Query params: `type` (`expense` | `income`), `bank`, `account`. Returns caller's most recently used learned counterparty rule `{ "rule": { ... } }` (`null` if none; strictly user-scoped).
 - **`GET /api/v1/dashboard/summary`** — Optional query `?month=YYYY-MM` (Asia/Ho_Chi_Minh). Returns confirmed integer-VND totals (`confirmedIncomeVnd`, `confirmedExpenseVnd`, `netCashflowVnd`), separate `draftCount`/`draftTotalVnd`, zero-filled 6-month `cashflow6m`, and `expenseByCategory` for the caller.
 
 ### 5.6. Receipts & Attachments (Phase 3 — User-Scoped)
@@ -212,15 +213,18 @@ The async receipt worker calls `AI_BASE_URL` (`9router`, OpenAI-compatible Chat 
   "amount_vnd": 65000,
   "category_hint": "Ăn uống",
   "merchant_or_counterparty": "Highlands Coffee",
+  "counterparty_bank": "TCB",
+  "counterparty_account": "19036868123456",
   "occurred_at": "2026-12-09T09:15:00+07:00",
   "note": "Cà phê sáng qua VietQR",
   "confidence": 0.94
 }
 ```
 
-Validation rules before creating a `draft_ai` transaction:
+Validation & enrichment rules before creating a `draft_ai` transaction:
 - `type` MUST be `"income"` or `"expense"`.
 - `amount_vnd` MUST be an integer `> 0`.
+- `counterparty_bank` & `counterparty_account` are optional (normalized uppercase/de-spaced; full recipient account preserved without masking). When `counterparty_account` matches a previously confirmed rule owned by the same user, the worker prioritizes the user's most recently confirmed `category_id` and friendly `merchant_or_counterparty` label (`suggestionSource = "account_memory"`).
 - `occurred_at` MUST parse as RFC 3339 (falls back to upload timestamp only if explicitly absent, with lowered confidence).
 - `confidence` MUST be in `[0.0, 1.0]`.
 
