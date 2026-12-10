@@ -1,0 +1,15 @@
+services:
+  billbox:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: billbox
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:8095:8095"
+    volumes:
+      - ./data:/app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

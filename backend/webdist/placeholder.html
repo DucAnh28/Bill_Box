@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BillBox — Backend Running</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        background: #0f172a;
+        color: #f8fafc;
+        display: grid;
+        place-items: center;
+        min-height: 100vh;
+        padding: 1.5rem;
+      }
+      main {
+        max-width: 32rem;
+        background: #1e293b;
+        border: 1px solid #334155;
+        border-radius: 1rem;
+        padding: 1.75rem;
+      }
+      h1 {
+        margin-top: 0;
+        font-size: 1.35rem;
+      }
+      code {
+        background: #0f172a;
+        padding: 0.15rem 0.4rem;
+        border-radius: 0.35rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>BillBox API Server Ready</h1>
+      <p>
+        The Go backend is running with embedded placeholder assets. Build the
+        frontend via <code>pnpm.cmd --dir web run build</code> or run Vite in
+        development mode on port <code>5173</code>.
+      </p>
+      <p>Health endpoint: <a href="/api/v1/health" style="color:#38bdf8">/api/v1/health</a></p>
+    </main>
+  </body>
+</html>
