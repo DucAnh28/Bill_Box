@@ -188,11 +188,12 @@ Requires `role == "admin"`. Never touches `categories`, `transactions`, `attachm
 - **`PATCH /api/v1/categories/{id}`** — Updates caller-owned category.
 - **`DELETE /api/v1/categories/{id}`** — Deletes caller-owned category (transactions keep `category_id = NULL`).
 
-### 5.5. Transactions (Phase 2 — User-Scoped)
-- **`GET /api/v1/transactions`** — Query params: `from`, `to`, `type`, `status`, `categoryId`, `limit`, `cursor`. Returns only authenticated user's transactions.
-- **`POST /api/v1/transactions`** — Body: `{ "type", "amountVnd", "categoryId", "merchantOrCounterparty", "note", "occurredAt", "status" }` → `201 Created`. Validates `amountVnd > 0`.
-- **`PATCH /api/v1/transactions/{id}`** — Edits fields and/or transitions `draft_ai` → `confirmed`.
-- **`DELETE /api/v1/transactions/{id}`** — Deletes caller-owned transaction.
+### 5.5. Transactions & Dashboard Summary (Phase 2 — User-Scoped)
+- **`GET /api/v1/transactions`** — Query params: `from`, `to`, `type`, `status`, `categoryId` (hoặc `uncategorized`), `q`, `limit`, `cursor`. Returns `{ "transactions": [...], "nextCursor": "..." }` scoped to authenticated user.
+- **`POST /api/v1/transactions`** — Body: `{ "type", "amountVnd", "categoryId", "merchantOrCounterparty", "note", "occurredAt", "status" }` → `201 Created`. Validates `amountVnd > 0` and caller ownership of `categoryId`.
+- **`PATCH /api/v1/transactions/{id}`** — Edits caller-owned fields (supports `"categoryId": null`) and/or transitions `draft_ai` → `confirmed`.
+- **`DELETE /api/v1/transactions/{id}`** — Deletes caller-owned transaction (`204 No Content`).
+- **`GET /api/v1/dashboard/summary`** — Optional query `?month=YYYY-MM` (Asia/Ho_Chi_Minh). Returns confirmed integer-VND totals (`confirmedIncomeVnd`, `confirmedExpenseVnd`, `netCashflowVnd`), separate `draftCount`/`draftTotalVnd`, zero-filled 6-month `cashflow6m`, and `expenseByCategory` for the caller.
 
 ### 5.6. Receipts & Attachments (Phase 3 — User-Scoped)
 - **`POST /api/v1/receipts/upload`** — `multipart/form-data` with compressed WebP image (`file`). Stores under `UPLOAD_DIR`, inserts `attachments` (`hot_local`) + `receipt_jobs` (`pending`), returns `202 Accepted` with `{ "attachment": ..., "job": ... }`.
