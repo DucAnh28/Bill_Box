@@ -1,6 +1,23 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import type { Category, Transaction, TransactionType } from '../types/api';
-import { ApiError, deleteTransaction, listTransactions, updateTransaction } from '../lib/api';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+} from 'react';
+import type { Category, ReceiptJob, ReceiptJobStatus, Transaction, TransactionType } from '../types/api';
+import {
+  ApiError,
+  deleteTransaction,
+  listReceiptJobs,
+  listTransactions,
+  retryReceiptJob,
+  updateTransaction,
+  uploadReceipt,
+} from '../lib/api';
 import {
   formatDateShortVi,
   formatVnd,
@@ -8,13 +25,18 @@ import {
   parsePositiveVndInput,
   toVietnamDateTimeLocalValue,
 } from '../lib/format';
+import { compressReceiptImage, formatByteSize } from '../lib/imageCompress';
 import { PiggyBi } from '../components/PiggyBi';
+import { ReceiptImagePreview } from '../components/ReceiptImagePreview';
 import {
   AlertIcon,
   CameraNoteIcon,
   CheckIcon,
+  ClockIcon,
+  ImageIcon,
   RefreshIcon,
   TrashIcon,
+  UploadIcon,
 } from '../components/Icons';
 
 interface ReceiptsPageProps {
@@ -22,18 +44,70 @@ interface ReceiptsPageProps {
   onDraftCountSync: (count: number) => void;
   onNotify: (kind: 'success' | 'error' | 'info', text: string) => void;
   onOpenLedger: () => void;
+  incomingFile?: File | null;
+  onClearIncomingFile?: () => void;
+  onRequestCameraCapture?: () => Promise<File | null>;
 }
+
+interface UploadCompressionSummary {
+  filename: string;
+  originalBytes: number;
+  compressedBytes: number;
+  formatLabel: string;
+}
+
+const JOB_STATUS_META: Record<
+  ReceiptJobStatus,
+  { label: string; badgeClass: string }
+> = {
+  pending: {
+    label: 'Đang chờ AI',
+    badgeClass: 'bg-[#FFE9B3] text-[#8F4300]',
+  },
+  processing: {
+    label: 'AI đang đọc',
+    badgeClass: 'bg-[#E5ECFF] text-[#2F52C4]',
+  },
+  failed: {
+    label: 'Thất bại',
+    badgeClass: 'bg-[#FFE1E8] text-[#B8264A]',
+  },
+  succeeded: {
+    label: 'Đã tạo nháp',
+    badgeClass: 'bg-[#D6F2E5] text-[#0D6B4A]',
+  },
+};
 
 export function ReceiptsPage({
   categories,
   onDraftCountSync,
   onNotify,
   onOpenLedger,
+  incomingFile,
+  onClearIncomingFile,
+  onRequestCameraCapture,
 }: ReceiptsPageProps) {
   const [drafts, setDrafts] = useState<Transaction[]>([]);
   const [selectedId, setSelectedId] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+
+  // AI Upload & ReceiptJob queue state
+  const [uploadStage, setUploadStage] = useState<'idle' | 'compressing' | 'uploading'>('idle');
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadSummary, setUploadSummary] = useState<UploadCompressionSummary | null>(null);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [jobs, setJobs] = useState<ReceiptJob[]>([]);
+  const [jobsLoading, setJobsLoading] = useState<boolean>(true);
+  const [jobsError, setJobsError] = useState<string | null>(null);
+  const [receiptsUnavailable, setReceiptsUnavailable] = useState<string | null>(null);
+  const [retryingJobId, setRetryingJobId] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadingRef = useRef<boolean>(false);
+  const lastIncomingFileRef = useRef<File | null>(null);
+  const hasInitializedJobsRef = useRef<boolean>(false);
+  const knownSucceededJobIdsRef = useRef<Set<string>>(new Set());
 
   // Form fields for currently selected draft
   const [txType, setTxType] = useState<TransactionType>('expense');
@@ -73,11 +147,225 @@ export function ReceiptsPage({
     [onDraftCountSync],
   );
 
+  const loadJobs = useCallback(
+    async (options: { signal?: AbortSignal; silent?: boolean } = {}) => {
+      const { signal, silent = false } = options;
+      if (!silent) {
+        setJobsLoading(true);
+        setJobsError(null);
+      }
+      try {
+        const resp = await listReceiptJobs(20, signal);
+        if (signal?.aborted) return;
+
+        setReceiptsUnavailable(null);
+        setJobsError(null);
+        setJobs(resp.jobs);
+
+        if (!hasInitializedJobsRef.current) {
+          const initialSucceeded = new Set<string>();
+          for (const job of resp.jobs) {
+            if (job.status === 'succeeded') {
+              initialSucceeded.add(job.id);
+            }
+          }
+          knownSucceededJobIdsRef.current = initialSucceeded;
+          hasInitializedJobsRef.current = true;
+        } else {
+          let hasNewSucceeded = false;
+          for (const job of resp.jobs) {
+            if (job.status === 'succeeded' && !knownSucceededJobIdsRef.current.has(job.id)) {
+              knownSucceededJobIdsRef.current.add(job.id);
+              hasNewSucceeded = true;
+            }
+          }
+          if (hasNewSucceeded) {
+            void loadDrafts();
+            onNotify('success', 'AI vừa đọc xong biên lai và tạo phiếu nháp mới.');
+          }
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (err instanceof ApiError && (err.code === 'receipts_unavailable' || err.status === 503)) {
+          setReceiptsUnavailable(err.message);
+          setJobsError(null);
+        } else if (!silent) {
+          setJobsError(
+            err instanceof ApiError ? err.message : 'Không tải được danh sách hàng đợi xử lý AI.',
+          );
+        }
+      } finally {
+        if (!signal?.aborted && !silent) {
+          setJobsLoading(false);
+        }
+      }
+    },
+    [loadDrafts, onNotify],
+  );
+
   useEffect(() => {
     const controller = new AbortController();
     void loadDrafts(controller.signal);
+    void loadJobs({ signal: controller.signal });
     return () => controller.abort();
-  }, [loadDrafts]);
+  }, [loadDrafts, loadJobs]);
+
+  const hasActiveJobs = useMemo(
+    () => jobs.some((job) => job.status === 'pending' || job.status === 'processing'),
+    [jobs],
+  );
+
+  // Poll receipt-jobs every 3000ms ONLY while at least one job is pending or processing.
+  useEffect(() => {
+    if (!hasActiveJobs || receiptsUnavailable) return;
+
+    const controller = new AbortController();
+    const timer = window.setInterval(() => {
+      void loadJobs({ signal: controller.signal, silent: true });
+    }, 3000);
+
+    return () => {
+      window.clearInterval(timer);
+      controller.abort();
+    };
+  }, [hasActiveJobs, receiptsUnavailable, loadJobs]);
+
+  const handleUploadFile = useCallback(
+    async (file: File) => {
+      if (uploadingRef.current) return;
+      uploadingRef.current = true;
+      setUploadError(null);
+      setUploadStage('compressing');
+
+      try {
+        const compressed = await compressReceiptImage(file);
+        const formatLabel = compressed.mimeType === 'image/webp' ? 'WebP' : 'JPEG';
+        setUploadSummary({
+          filename: compressed.filename,
+          originalBytes: compressed.originalBytes,
+          compressedBytes: compressed.compressedBytes,
+          formatLabel,
+        });
+
+        setUploadStage('uploading');
+        const resp = await uploadReceipt(compressed.blob, compressed.filename);
+        hasInitializedJobsRef.current = true;
+        setReceiptsUnavailable(null);
+        setJobsError(null);
+        setJobs((prev) => [resp.job, ...prev.filter((item) => item.id !== resp.job.id)]);
+
+        if (resp.job.status === 'succeeded') {
+          knownSucceededJobIdsRef.current.add(resp.job.id);
+          void loadDrafts();
+        }
+
+        onNotify(
+          'success',
+          `Đã gửi ảnh biên lai (${formatByteSize(compressed.compressedBytes)} ${formatLabel}) lên hàng đợi AI.`,
+        );
+      } catch (err) {
+        if (err instanceof ApiError && (err.code === 'receipts_unavailable' || err.status === 503)) {
+          setReceiptsUnavailable(err.message);
+          setUploadError(null);
+          onNotify('info', err.message);
+        } else {
+          const msg =
+            err instanceof Error ? err.message : 'Không thể nén hoặc tải ảnh biên lai lúc này.';
+          setUploadError(msg);
+          onNotify('error', msg);
+        }
+      } finally {
+        uploadingRef.current = false;
+        setUploadStage('idle');
+        if (fileInputRef.current) {
+          fileInputRef.current.value = '';
+        }
+      }
+    },
+    [loadDrafts, onNotify],
+  );
+
+  // Auto-process incoming receipt file from Android Share Target / Phase 4 hook.
+  useEffect(() => {
+    if (!incomingFile || lastIncomingFileRef.current === incomingFile) return;
+    lastIncomingFileRef.current = incomingFile;
+    onClearIncomingFile?.();
+    void handleUploadFile(incomingFile);
+  }, [incomingFile, onClearIncomingFile, handleUploadFile]);
+
+  const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) {
+      void handleUploadFile(file);
+    }
+  };
+
+  const handleDropZoneDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setIsDragging(false);
+    const file = event.dataTransfer.files?.[0];
+    if (file) {
+      void handleUploadFile(file);
+    }
+  };
+
+  const handleCameraCapture = async () => {
+    if (!onRequestCameraCapture || uploadingRef.current) return;
+    try {
+      const captured = await onRequestCameraCapture();
+      if (captured) {
+        void handleUploadFile(captured);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Không thể mở máy ảnh chụp hóa đơn lúc này.';
+      setUploadError(msg);
+      onNotify('error', msg);
+    }
+  };
+
+  const handleRetryJob = async (jobId: string) => {
+    if (retryingJobId) return;
+    setRetryingJobId(jobId);
+    try {
+      const resp = await retryReceiptJob(jobId);
+      setJobs((prev) => prev.map((item) => (item.id === resp.job.id ? resp.job : item)));
+      onNotify('info', 'Đã đưa biên lai vào hàng đợi AI để thử đọc lại.');
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Không thể thử lại tác vụ AI lúc này.';
+      onNotify('error', msg);
+    } finally {
+      setRetryingJobId(null);
+    }
+  };
+
+  const handleRefreshAll = () => {
+    void loadDrafts();
+    void loadJobs();
+  };
+
+  const visibleJobs = useMemo(() => {
+    const result: ReceiptJob[] = [];
+    const seen = new Set<string>();
+    for (const job of jobs) {
+      if (job.status !== 'succeeded' || result.length < 5) {
+        if (!seen.has(job.id)) {
+          seen.add(job.id);
+          result.push(job);
+        }
+      }
+    }
+    return result;
+  }, [jobs]);
+
+  const activeJobsCount = useMemo(
+    () => jobs.filter((j) => j.status === 'pending' || j.status === 'processing').length,
+    [jobs],
+  );
+
+  const failedJobsCount = useMemo(
+    () => jobs.filter((j) => j.status === 'failed').length,
+    [jobs],
+  );
 
   const activeDraft = useMemo(
     () => drafts.find((t) => t.id === selectedId) ?? drafts[0] ?? null,
@@ -200,14 +488,10 @@ export function ReceiptsPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-2 rounded-full border border-[#F1E1D0] bg-[#FFFFFF] px-3.5 py-2 text-[13px] font-semibold text-[#44335A]">
-            <CameraNoteIcon size={15} className="text-[#C23C26]" />
-            <span>Tải ảnh biên lai AI sẽ mở ở Phase 3</span>
-          </span>
           <button
             type="button"
-            onClick={() => void loadDrafts()}
-            disabled={loading}
+            onClick={handleRefreshAll}
+            disabled={loading || jobsLoading}
             className="bb-btn-secondary min-h-[40px] px-3.5 py-2 text-[13.5px]"
           >
             <RefreshIcon size={15} />
@@ -215,6 +499,244 @@ export function ReceiptsPage({
           </button>
         </div>
       </header>
+
+      {/* AI Receipt Upload Card */}
+      <section aria-label="Tải ảnh biên lai AI" className="bb-card flex min-w-0 flex-col gap-3.5 p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="font-display text-[18px] font-extrabold text-[#2E1F3D]">
+              Tải ảnh biên lai AI
+            </h2>
+            <p className="mt-0.5 text-[13.5px] text-[#5C4A6B]">
+              Chọn hoặc kéo thả ảnh hóa đơn, ảnh chụp chuyển khoản (WebP, PNG, JPEG). Trình duyệt tự nén
+              trước khi gửi để AI tạo phiếu nháp.
+            </p>
+          </div>
+          {activeJobsCount > 0 && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E5ECFF] px-3 py-1 text-[12px] font-bold text-[#2F52C4]">
+              <ClockIcon size={14} />
+              <span className="bb-num">{activeJobsCount} đang xử lý</span>
+            </span>
+          )}
+        </div>
+
+        {receiptsUnavailable && (
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-[16px] border border-[#F1E1D0] bg-[#FFF2E4] px-4 py-3 text-[13.5px] font-medium text-[#8F4300]"
+          >
+            <AlertIcon size={17} className="mt-0.5 shrink-0" />
+            <div className="min-w-0 flex-1 break-words">
+              <p className="font-bold text-[#2E1F3D]">Dịch vụ đọc hóa đơn AI tạm chưa sẵn sàng</p>
+              <p className="mt-0.5 text-[#5C4A6B]">{receiptsUnavailable}</p>
+            </div>
+          </div>
+        )}
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/webp,image/png,image/jpeg"
+          onChange={handleFileInputChange}
+          className="sr-only"
+          aria-label="Chọn tệp ảnh biên lai"
+        />
+
+        <div
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (uploadStage === 'idle') setIsDragging(true);
+          }}
+          onDragLeave={(event) => {
+            event.preventDefault();
+            setIsDragging(false);
+          }}
+          onDrop={handleDropZoneDrop}
+          className={`flex flex-col items-center justify-between gap-3 rounded-[18px] border-2 border-dashed p-4 text-center transition sm:flex-row sm:text-left ${
+            isDragging
+              ? 'border-[#FFA38B] bg-[#FFE1D8]/55'
+              : 'border-[#E3C9AE] bg-[#FFF2E4]/70'
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FFFFFF] text-[#C23C26] shadow-[0_3px_0_rgba(59,42,74,0.06)]">
+              <UploadIcon size={20} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[14.5px] font-bold text-[#2E1F3D]">
+                {uploadStage === 'compressing'
+                  ? 'Đang tối ưu kích thước ảnh trên thiết bị...'
+                  : uploadStage === 'uploading'
+                    ? 'Đang gửi ảnh biên lai lên hàng đợi AI...'
+                    : 'Kéo thả ảnh hóa đơn vào đây hoặc chọn từ máy'}
+              </p>
+              <p className="mt-0.5 text-[13px] text-[#5C4A6B]">
+                Tối đa 10 MB · Tự động thu gọn ≤ 1600px và chuyển WebP/JPEG
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={uploadStage !== 'idle'}
+              onClick={() => fileInputRef.current?.click()}
+              className="bb-btn-primary min-h-[42px] px-4 py-2 text-[14px]"
+            >
+              <UploadIcon size={16} />
+              <span>
+                {uploadStage === 'compressing'
+                  ? 'Đang nén ảnh...'
+                  : uploadStage === 'uploading'
+                    ? 'Đang tải lên...'
+                    : 'Chọn ảnh biên lai'}
+              </span>
+            </button>
+
+            {onRequestCameraCapture && (
+              <button
+                type="button"
+                disabled={uploadStage !== 'idle'}
+                onClick={() => void handleCameraCapture()}
+                className="bb-btn-secondary min-h-[42px] px-4 py-2 text-[14px]"
+              >
+                <CameraNoteIcon size={16} />
+                <span>Chụp hóa đơn</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {uploadSummary && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] bg-[#FFF2E4] px-3.5 py-2.5 text-[13px] text-[#44335A]">
+            <span className="inline-flex min-w-0 items-center gap-2 font-semibold">
+              <ImageIcon size={15} className="shrink-0 text-[#C23C26]" />
+              <span className="truncate">{uploadSummary.filename}</span>
+            </span>
+            <span className="bb-num shrink-0 font-bold text-[#0D6B4A]">
+              {formatByteSize(uploadSummary.originalBytes)} →{' '}
+              {formatByteSize(uploadSummary.compressedBytes)} {uploadSummary.formatLabel}
+            </span>
+          </div>
+        )}
+
+        {uploadError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-[14px] bg-[#FFE1E8] px-3.5 py-3 text-[13.5px] font-semibold text-[#B8264A]"
+          >
+            <AlertIcon size={17} className="mt-0.5 shrink-0" />
+            <span className="min-w-0 break-words">{uploadError}</span>
+          </div>
+        )}
+      </section>
+
+      {/* AI Processing Queue (receipt-jobs) */}
+      {!receiptsUnavailable && (jobsError || visibleJobs.length > 0) && (
+        <section
+          aria-label="Hàng đợi xử lý AI"
+          className="bb-card flex min-w-0 flex-col gap-3 p-4 sm:p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-[17.5px] font-extrabold text-[#2E1F3D]">
+                Hàng đợi xử lý AI
+              </h2>
+              {hasActiveJobs && (
+                <span className="inline-flex items-center rounded-full bg-[#E5ECFF] px-2.5 py-0.5 text-[12px] font-bold text-[#2F52C4]">
+                  Tự cập nhật mỗi 3 giây
+                </span>
+              )}
+              {failedJobsCount > 0 && (
+                <span className="bb-num inline-flex items-center rounded-full bg-[#FFE1E8] px-2.5 py-0.5 text-[12px] font-bold text-[#B8264A]">
+                  {failedJobsCount} lỗi
+                </span>
+              )}
+            </div>
+            <span className="bb-num text-[12.5px] font-medium text-[#5C4A6B]">
+              Hiển thị {visibleJobs.length} tác vụ gần đây
+            </span>
+          </div>
+
+          {jobsError && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] bg-[#FFE1E8] px-3.5 py-2.5 text-[13.5px] font-semibold text-[#B8264A]"
+            >
+              <span className="min-w-0 flex-1 break-words">{jobsError}</span>
+              <button
+                type="button"
+                onClick={() => void loadJobs()}
+                className="bb-btn-secondary min-h-[36px] px-3 py-1 text-[13px]"
+              >
+                Tải lại
+              </button>
+            </div>
+          )}
+
+          {visibleJobs.length > 0 && (
+            <ul className="flex flex-col gap-2">
+              {visibleJobs.map((job) => {
+                const statusMeta = JOB_STATUS_META[job.status];
+                const canRetry = job.status === 'failed' && job.attempts < 3;
+                const isRetrying = retryingJobId === job.id;
+
+                return (
+                  <li
+                    key={job.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[#F1E1D0] bg-[#FFF7EC]/60 px-3.5 py-3"
+                  >
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[12px] font-bold ${statusMeta.badgeClass}`}
+                        >
+                          {statusMeta.label}
+                        </span>
+                        <span className="bb-num text-[12.5px] font-semibold text-[#5C4A6B]">
+                          Lần thử {job.attempts}/3
+                        </span>
+                        <span aria-hidden="true" className="text-[#E3C9AE]">
+                          ·
+                        </span>
+                        <span className="bb-num text-[12.5px] text-[#5C4A6B]">
+                          {formatDateShortVi(job.updatedAt || job.createdAt)}
+                        </span>
+                      </div>
+
+                      {job.status === 'failed' && (
+                        <p className="break-words text-[13px] font-medium text-[#B8264A]">
+                          {job.errorMessage || 'AI chưa trích xuất được nội dung từ ảnh biên lai này.'}
+                        </p>
+                      )}
+                    </div>
+
+                    {job.status === 'failed' && (
+                      <div className="shrink-0">
+                        {canRetry ? (
+                          <button
+                            type="button"
+                            disabled={isRetrying || retryingJobId !== null}
+                            onClick={() => void handleRetryJob(job.id)}
+                            className="bb-btn-secondary min-h-[38px] px-3.5 py-1.5 text-[13px]"
+                          >
+                            <RefreshIcon size={14} />
+                            <span>{isRetrying ? 'Đang gửi lại...' : 'Thử lại'}</span>
+                          </button>
+                        ) : (
+                          <span className="inline-flex rounded-full bg-[#FFF2E4] px-2.5 py-1 text-[12px] font-semibold text-[#5C4A6B]">
+                            Đã hết 3 lần thử
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
 
       {error && (
         <div
@@ -247,8 +769,8 @@ export function ReceiptsPage({
             Hàng đợi Duyệt AI đang trống
           </h2>
           <p className="max-w-[440px] text-[14.5px] text-[#5C4A6B]">
-            Mình đang nghỉ ngơi một chút vì không còn giao dịch nháp nào chờ duyệt. Tính năng tải ảnh biên
-            lai AI sẽ mở ở Phase 3; hiện bạn có thể ghi giao dịch thủ công trong Sổ giao dịch.
+            Mình đang nghỉ ngơi một chút vì không còn giao dịch nháp nào chờ duyệt. Hãy tải ảnh biên lai
+            ở khung phía trên để AI đọc giúp, hoặc ghi giao dịch thủ công trong Sổ giao dịch.
           </p>
           <button
             type="button"
@@ -378,7 +900,30 @@ export function ReceiptsPage({
                 </div>
               )}
 
-              <form onSubmit={(e) => void handleConfirmDraft(e)} className="flex flex-col gap-4" noValidate>
+              <div
+                className={
+                  activeDraft.attachmentId
+                    ? 'grid grid-cols-1 items-start gap-5 2xl:grid-cols-[280px_minmax(0,1fr)]'
+                    : ''
+                }
+              >
+                {activeDraft.attachmentId && (
+                  <div className="flex min-w-0 flex-col gap-2">
+                    <span className="text-[13.5px] font-semibold text-[#44335A]">
+                      Ảnh biên lai gốc
+                    </span>
+                    <ReceiptImagePreview
+                      attachmentId={activeDraft.attachmentId}
+                      alt={`Ảnh biên lai của ${activeDraft.merchantOrCounterparty || 'giao dịch nháp AI'}`}
+                    />
+                  </div>
+                )}
+
+                <form
+                  onSubmit={(e) => void handleConfirmDraft(e)}
+                  className="flex min-w-0 flex-col gap-4"
+                  noValidate
+                >
                 {/* Segmented Chi / Thu Control */}
                 <div
                   role="group"
@@ -501,7 +1046,8 @@ export function ReceiptsPage({
                   <CheckIcon size={18} />
                   <span>{saving ? 'Đang xác nhận...' : 'Xác nhận vào sổ (1 chạm)'}</span>
                 </button>
-              </form>
+                </form>
+              </div>
             </section>
           )}
         </div>
