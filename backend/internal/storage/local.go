@@ -1,0 +1,264 @@
+package storage
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/DucAnh28/Bill_Box/backend/internal/domain"
+	"github.com/google/uuid"
+)
+
+// MaxReceiptBytes caps uploaded receipt images at 10 MiB.
+const MaxReceiptBytes int64 = 10 << 20
+
+var (
+	pngMagic  = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
+	jpegMagic = []byte{0xFF, 0xD8, 0xFF}
+	riffMagic = []byte("RIFF")
+	webpMagic = []byte("WEBP")
+)
+
+// StoredFile describes a validated, atomically persisted local receipt image.
+type StoredFile struct {
+	RelPath  string
+	FullPath string
+	MimeType string
+	ByteSize int64
+	SHA256   string
+}
+
+// DetectReceiptMimeType inspects actual file magic bytes (never trusting filename or
+// client Content-Type) and allows only image/webp, image/png, and image/jpeg.
+func DetectReceiptMimeType(data []byte) (mimeType string, ext string, err error) {
+	if len(data) == 0 {
+		return "", "", fmt.Errorf("%w: receipt file is empty", domain.ErrInvalidInput)
+	}
+	if int64(len(data)) > MaxReceiptBytes {
+		return "", "", fmt.Errorf("%w: receipt exceeds %d bytes limit", domain.ErrPayloadTooLarge, MaxReceiptBytes)
+	}
+
+	if len(data) >= 12 && bytes.Equal(data[0:4], riffMagic) && bytes.Equal(data[8:12], webpMagic) {
+		return "image/webp", ".webp", nil
+	}
+	if len(data) >= 8 && bytes.Equal(data[0:8], pngMagic) {
+		return "image/png", ".png", nil
+	}
+	if len(data) >= 3 && bytes.Equal(data[0:3], jpegMagic) {
+		return "image/jpeg", ".jpg", nil
+	}
+
+	return "", "", fmt.Errorf("%w: only WebP, PNG, and JPEG receipt images are allowed", domain.ErrUnsupportedMediaType)
+}
+
+// BuildRelPath constructs a strictly canonical relative path: "<userID>/<attachmentID><ext>".
+func BuildRelPath(userID domain.UserID, attachmentID uuid.UUID, ext string) (string, error) {
+	if userID == uuid.Nil || attachmentID == uuid.Nil {
+		return "", fmt.Errorf("%w: userID and attachmentID must be non-nil UUIDs", domain.ErrInvalidInput)
+	}
+	switch ext {
+	case ".webp", ".png", ".jpg":
+	default:
+		return "", fmt.Errorf("%w: unsupported file extension %q", domain.ErrUnsupportedMediaType, ext)
+	}
+	return fmt.Sprintf("%s/%s%s", userID.String(), attachmentID.String(), ext), nil
+}
+
+// ValidateRelPath enforces that relPath strictly matches "<userID>/<attachmentID>.<ext>"
+// without traversal, backslashes, absolute prefixes, or unexpected extensions.
+func ValidateRelPath(relPath string) (string, error) {
+	if relPath == "" {
+		return "", fmt.Errorf("%w: empty attachment path", domain.ErrInvalidInput)
+	}
+	if strings.ContainsAny(relPath, "\\\x00\r\n") {
+		return "", fmt.Errorf("%w: invalid characters in attachment path", domain.ErrInvalidInput)
+	}
+	if strings.HasPrefix(relPath, "/") || strings.Contains(relPath, "..") || strings.Contains(relPath, ":") {
+		return "", fmt.Errorf("%w: path traversal is not allowed", domain.ErrInvalidInput)
+	}
+
+	cleaned := path.Clean(relPath)
+	if cleaned != relPath {
+		return "", fmt.Errorf("%w: non-canonical attachment path", domain.ErrInvalidInput)
+	}
+
+	parts := strings.Split(cleaned, "/")
+	if len(parts) != 2 {
+		return "", fmt.Errorf("%w: attachment path must be <userID>/<attachmentID>.<ext>", domain.ErrInvalidInput)
+	}
+
+	userUUID, err := uuid.Parse(parts[0])
+	if err != nil || userUUID == uuid.Nil || userUUID.String() != parts[0] {
+		return "", fmt.Errorf("%w: invalid user segment in attachment path", domain.ErrInvalidInput)
+	}
+
+	ext := path.Ext(parts[1])
+	switch ext {
+	case ".webp", ".png", ".jpg":
+	default:
+		return "", fmt.Errorf("%w: invalid extension in attachment path", domain.ErrInvalidInput)
+	}
+
+	fileBase := strings.TrimSuffix(parts[1], ext)
+	attUUID, err := uuid.Parse(fileBase)
+	if err != nil || attUUID == uuid.Nil || attUUID.String() != fileBase {
+		return "", fmt.Errorf("%w: invalid attachment segment in attachment path", domain.ErrInvalidInput)
+	}
+
+	return cleaned, nil
+}
+
+// LocalFileStore manages safe, tenant-partitioned local NVMe storage under UPLOAD_DIR.
+type LocalFileStore struct {
+	baseDir string
+}
+
+// NewLocalFileStore constructs a LocalFileStore rooted at baseDir.
+func NewLocalFileStore(baseDir string) *LocalFileStore {
+	trimmed := strings.TrimSpace(baseDir)
+	if trimmed == "" {
+		trimmed = "./data/uploads"
+	}
+	return &LocalFileStore{baseDir: filepath.Clean(trimmed)}
+}
+
+// BaseDir returns the configured root upload directory.
+func (s *LocalFileStore) BaseDir() string {
+	return s.baseDir
+}
+
+// ResolvePath validates relPath and returns an absolute path guaranteed to stay within baseDir.
+func (s *LocalFileStore) ResolvePath(relPath string) (string, error) {
+	safeRel, err := ValidateRelPath(relPath)
+	if err != nil {
+		return "", err
+	}
+
+	absBase, err := filepath.Abs(s.baseDir)
+	if err != nil {
+		return "", fmt.Errorf("resolve upload base dir: %w", err)
+	}
+
+	parts := strings.Split(safeRel, "/")
+	fullPath := filepath.Join(absBase, parts[0], parts[1])
+	absTarget, err := filepath.Abs(fullPath)
+	if err != nil {
+		return "", fmt.Errorf("resolve attachment path: %w", err)
+	}
+
+	relCheck, err := filepath.Rel(absBase, absTarget)
+	if err != nil || relCheck == "." || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) || filepath.IsAbs(relCheck) {
+		return "", fmt.Errorf("%w: resolved path escapes upload root", domain.ErrInvalidInput)
+	}
+
+	return absTarget, nil
+}
+
+// Save validates image size & magic bytes, computes SHA-256, and writes the file atomically
+// to "<baseDir>/<userID>/<attachmentID><ext>".
+func (s *LocalFileStore) Save(userID domain.UserID, attachmentID uuid.UUID, data []byte) (StoredFile, error) {
+	mimeType, ext, err := DetectReceiptMimeType(data)
+	if err != nil {
+		return StoredFile{}, err
+	}
+
+	relPath, err := BuildRelPath(userID, attachmentID, ext)
+	if err != nil {
+		return StoredFile{}, err
+	}
+
+	fullPath, err := s.ResolvePath(relPath)
+	if err != nil {
+		return StoredFile{}, err
+	}
+
+	if err := writeFileAtomic(fullPath, data); err != nil {
+		return StoredFile{}, fmt.Errorf("write local receipt: %w", err)
+	}
+
+	sum := sha256.Sum256(data)
+	return StoredFile{
+		RelPath:  relPath,
+		FullPath: fullPath,
+		MimeType: mimeType,
+		ByteSize: int64(len(data)),
+		SHA256:   hex.EncodeToString(sum[:]),
+	}, nil
+}
+
+// Open opens an existing local receipt file safely after path validation.
+func (s *LocalFileStore) Open(relPath string) (*os.File, error) {
+	fullPath, err := s.ResolvePath(relPath)
+	if err != nil {
+		return nil, err
+	}
+	return os.Open(fullPath)
+}
+
+// Read reads an existing local receipt file safely after path validation.
+func (s *LocalFileStore) Read(relPath string) ([]byte, error) {
+	fullPath, err := s.ResolvePath(relPath)
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(fullPath)
+}
+
+// Delete removes a local receipt file after path validation. Missing files are treated as nil.
+func (s *LocalFileStore) Delete(relPath string) error {
+	fullPath, err := s.ResolvePath(relPath)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(fullPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func writeFileAtomic(destPath string, data []byte) error {
+	dir := filepath.Dir(destPath)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create upload directory: %w", err)
+	}
+
+	tmp, err := os.CreateTemp(dir, ".billbox-upload-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write temp file: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("sync temp file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close temp file: %w", err)
+	}
+	if err := os.Chmod(tmpPath, 0o600); err != nil && !errors.Is(err, os.ErrPermission) {
+		// Best-effort restrictive permissions on POSIX; ignore unsupported errors on Windows.
+		_ = err
+	}
+
+	if err := os.Rename(tmpPath, destPath); err != nil {
+		return fmt.Errorf("rename temp file: %w", err)
+	}
+	cleanup = false
+	return nil
+}

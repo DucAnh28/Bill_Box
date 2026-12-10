@@ -13,6 +13,7 @@ import (
 	"github.com/DucAnh28/Bill_Box/backend/internal/auth"
 	"github.com/DucAnh28/Bill_Box/backend/internal/config"
 	"github.com/DucAnh28/Bill_Box/backend/internal/ledger"
+	"github.com/DucAnh28/Bill_Box/backend/internal/receipt"
 	"github.com/DucAnh28/Bill_Box/backend/webdist"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -28,6 +29,7 @@ type Dependencies struct {
 	DBHealth DBHealthChecker
 	Auth     *auth.Service
 	Ledger   *ledger.Service
+	Receipts *receipt.Service
 }
 
 // HealthResponse is returned by GET /api/v1/health.
@@ -82,6 +84,15 @@ func NewRouter(cfg config.Config, deps Dependencies) http.Handler {
 					ledgerGroup.Delete("/transactions/{id}", handleDeleteTransaction(deps.Ledger))
 
 					ledgerGroup.Get("/dashboard/summary", handleDashboardSummary(deps.Ledger))
+				})
+
+				authed.Group(func(receiptGroup chi.Router) {
+					receiptGroup.Use(requireReceipts(deps.Receipts))
+					receiptGroup.Post("/receipts/upload", handleUploadReceipt(deps.Receipts))
+					receiptGroup.Get("/receipt-jobs", handleListReceiptJobs(deps.Receipts))
+					receiptGroup.Get("/receipt-jobs/{id}", handleGetReceiptJob(deps.Receipts))
+					receiptGroup.Post("/receipt-jobs/{id}/retry", handleRetryReceiptJob(deps.Receipts))
+					receiptGroup.Get("/attachments/{id}/file", handleGetAttachmentFile(deps.Receipts))
 				})
 
 				authed.Group(func(admin chi.Router) {
