@@ -71,19 +71,19 @@ const JOB_STATUS_META: Record<
 > = {
   pending: {
     label: 'Đang chờ AI',
-    badgeClass: 'bg-[#FFE9B3] text-[#8F4300]',
+    badgeClass: 'bg-[#F5EAD4] text-[#86592A]',
   },
   processing: {
     label: 'AI đang đọc',
-    badgeClass: 'bg-[#E5ECFF] text-[#2F52C4]',
+    badgeClass: 'bg-[#E7ECF6] text-[#45609F]',
   },
   failed: {
     label: 'Thất bại',
-    badgeClass: 'bg-[#FFE1E8] text-[#B8264A]',
+    badgeClass: 'bg-[#F7E6EA] text-[#A8475B]',
   },
   succeeded: {
     label: 'Đã tạo nháp',
-    badgeClass: 'bg-[#D6F2E5] text-[#0D6B4A]',
+    badgeClass: 'bg-[#E2F0E8] text-[#2F7559]',
   },
 };
 
@@ -566,10 +566,10 @@ export function ReceiptsPage({
       {/* Page Header */}
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-display text-[22px] font-extrabold leading-tight text-[#2E1F3D]">
+          <h1 className="font-display text-[22px] font-bold leading-tight text-[#3A3142]">
             Duyệt hóa đơn AI
           </h1>
-          <p className="mt-1 text-[14px] text-[#5C4A6B]">
+          <p className="mt-1 text-[14px] text-[#6B6175]">
             Kiểm tra lại thông tin giao dịch nháp và bấm xác nhận 1 chạm để cộng vào báo cáo.
           </p>
         </div>
@@ -591,16 +591,16 @@ export function ReceiptsPage({
       <section aria-label="Tải ảnh biên lai AI" className="bb-card flex min-w-0 flex-col gap-3.5 p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="font-display text-[18px] font-extrabold text-[#2E1F3D]">
+            <h2 className="font-display text-[18px] font-bold text-[#3A3142]">
               Tải ảnh biên lai AI
             </h2>
-            <p className="mt-0.5 text-[13.5px] text-[#5C4A6B]">
+            <p className="mt-0.5 text-[13.5px] text-[#6B6175]">
               Chọn hoặc kéo thả ảnh hóa đơn, ảnh chụp chuyển khoản (WebP, PNG, JPEG). Trình duyệt tự nén
               trước khi gửi để AI tạo phiếu nháp.
             </p>
           </div>
           {activeJobsCount > 0 && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E5ECFF] px-3 py-1 text-[12px] font-bold text-[#2F52C4]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E7ECF6] px-3 py-1 text-[12px] font-bold text-[#45609F]">
               <ClockIcon size={14} />
               <span className="bb-num">{activeJobsCount} đang xử lý</span>
             </span>
@@ -610,12 +610,12 @@ export function ReceiptsPage({
         {receiptsUnavailable && (
           <div
             role="status"
-            className="flex items-start gap-2.5 rounded-[16px] border border-[#F1E1D0] bg-[#FFF2E4] px-4 py-3 text-[13.5px] font-medium text-[#8F4300]"
+            className="flex items-start gap-2.5 rounded-[16px] border border-[#EAE2D6] bg-[#F5F0E8] px-4 py-3 text-[13.5px] font-medium text-[#86592A]"
           >
             <AlertIcon size={17} className="mt-0.5 shrink-0" />
             <div className="min-w-0 flex-1 break-words">
-              <p className="font-bold text-[#2E1F3D]">Dịch vụ đọc hóa đơn AI tạm chưa sẵn sàng</p>
-              <p className="mt-0.5 text-[#5C4A6B]">{receiptsUnavailable}</p>
+              <p className="font-bold text-[#3A3142]">Dịch vụ đọc hóa đơn AI tạm chưa sẵn sàng</p>
+              <p className="mt-0.5 text-[#6B6175]">{receiptsUnavailable}</p>
             </div>
           </div>
         )}
@@ -641,23 +641,23 @@ export function ReceiptsPage({
           onDrop={handleDropZoneDrop}
           className={`flex flex-col items-center justify-between gap-3 rounded-[18px] border-2 border-dashed p-4 text-center transition sm:flex-row sm:text-left ${
             isDragging
-              ? 'border-[#FFA38B] bg-[#FFE1D8]/55'
-              : 'border-[#E3C9AE] bg-[#FFF2E4]/70'
+              ? 'border-[#E9B8A6] bg-[#F6E3DC]/55'
+              : 'border-[#DDD2C3] bg-[#F5F0E8]/70'
           }`}
         >
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FFFFFF] text-[#C23C26] shadow-[0_3px_0_rgba(59,42,74,0.06)]">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FFFFFF] text-[#B0574C] shadow-[0_3px_0_rgba(59,42,74,0.06)]">
               <UploadIcon size={20} />
             </div>
             <div className="min-w-0">
-              <p className="text-[14.5px] font-bold text-[#2E1F3D]">
+              <p className="text-[14.5px] font-bold text-[#3A3142]">
                 {uploadStage === 'compressing'
                   ? 'Đang tối ưu kích thước ảnh trên thiết bị...'
                   : uploadStage === 'uploading'
                     ? 'Đang gửi ảnh biên lai lên hàng đợi AI...'
                     : 'Kéo thả ảnh hóa đơn vào đây hoặc chọn từ máy'}
               </p>
-              <p className="mt-0.5 text-[13px] text-[#5C4A6B]">
+              <p className="mt-0.5 text-[13px] text-[#6B6175]">
                 Tối đa 10 MB · Tự động thu gọn ≤ 1600px và chuyển WebP/JPEG
               </p>
             </div>
@@ -695,12 +695,12 @@ export function ReceiptsPage({
         </div>
 
         {uploadSummary && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] bg-[#FFF2E4] px-3.5 py-2.5 text-[13px] text-[#44335A]">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] bg-[#F5F0E8] px-3.5 py-2.5 text-[13px] text-[#4E4557]">
             <span className="inline-flex min-w-0 items-center gap-2 font-semibold">
-              <ImageIcon size={15} className="shrink-0 text-[#C23C26]" />
+              <ImageIcon size={15} className="shrink-0 text-[#B0574C]" />
               <span className="truncate">{uploadSummary.filename}</span>
             </span>
-            <span className="bb-num shrink-0 font-bold text-[#0D6B4A]">
+            <span className="bb-num shrink-0 font-bold text-[#2F7559]">
               {formatByteSize(uploadSummary.originalBytes)} →{' '}
               {formatByteSize(uploadSummary.compressedBytes)} {uploadSummary.formatLabel}
             </span>
@@ -710,7 +710,7 @@ export function ReceiptsPage({
         {uploadError && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-[14px] bg-[#FFE1E8] px-3.5 py-3 text-[13.5px] font-semibold text-[#B8264A]"
+            className="flex items-start gap-2 rounded-[14px] bg-[#F7E6EA] px-3.5 py-3 text-[13.5px] font-semibold text-[#A8475B]"
           >
             <AlertIcon size={17} className="mt-0.5 shrink-0" />
             <span className="min-w-0 break-words">{uploadError}</span>
@@ -726,21 +726,21 @@ export function ReceiptsPage({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-display text-[17.5px] font-extrabold text-[#2E1F3D]">
+              <h2 className="font-display text-[17.5px] font-bold text-[#3A3142]">
                 Hàng đợi xử lý AI
               </h2>
               {hasActiveJobs && (
-                <span className="inline-flex items-center rounded-full bg-[#E5ECFF] px-2.5 py-0.5 text-[12px] font-bold text-[#2F52C4]">
+                <span className="inline-flex items-center rounded-full bg-[#E7ECF6] px-2.5 py-0.5 text-[12px] font-bold text-[#45609F]">
                   Tự cập nhật mỗi 3 giây
                 </span>
               )}
               {failedJobsCount > 0 && (
-                <span className="bb-num inline-flex items-center rounded-full bg-[#FFE1E8] px-2.5 py-0.5 text-[12px] font-bold text-[#B8264A]">
+                <span className="bb-num inline-flex items-center rounded-full bg-[#F7E6EA] px-2.5 py-0.5 text-[12px] font-bold text-[#A8475B]">
                   {failedJobsCount} lỗi
                 </span>
               )}
             </div>
-            <span className="bb-num text-[12.5px] font-medium text-[#5C4A6B]">
+            <span className="bb-num text-[12.5px] font-medium text-[#6B6175]">
               Hiển thị {visibleJobs.length} tác vụ gần đây
             </span>
           </div>
@@ -748,7 +748,7 @@ export function ReceiptsPage({
           {jobsError && (
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] bg-[#FFE1E8] px-3.5 py-2.5 text-[13.5px] font-semibold text-[#B8264A]"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] bg-[#F7E6EA] px-3.5 py-2.5 text-[13.5px] font-semibold text-[#A8475B]"
             >
               <span className="min-w-0 flex-1 break-words">{jobsError}</span>
               <button
@@ -771,7 +771,7 @@ export function ReceiptsPage({
                 return (
                   <li
                     key={job.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[#F1E1D0] bg-[#FFF7EC]/60 px-3.5 py-3"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[#EAE2D6] bg-[#FAF7F2]/60 px-3.5 py-3"
                   >
                     <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -780,19 +780,19 @@ export function ReceiptsPage({
                         >
                           {statusMeta.label}
                         </span>
-                        <span className="bb-num text-[12.5px] font-semibold text-[#5C4A6B]">
+                        <span className="bb-num text-[12.5px] font-semibold text-[#6B6175]">
                           Lần thử {job.attempts}/3
                         </span>
-                        <span aria-hidden="true" className="text-[#E3C9AE]">
+                        <span aria-hidden="true" className="text-[#DDD2C3]">
                           ·
                         </span>
-                        <span className="bb-num text-[12.5px] text-[#5C4A6B]">
+                        <span className="bb-num text-[12.5px] text-[#6B6175]">
                           {formatDateShortVi(job.updatedAt || job.createdAt)}
                         </span>
                       </div>
 
                       {job.status === 'failed' && (
-                        <p className="break-words text-[13px] font-medium text-[#B8264A]">
+                        <p className="break-words text-[13px] font-medium text-[#A8475B]">
                           {job.errorMessage || 'AI chưa trích xuất được nội dung từ ảnh biên lai này.'}
                         </p>
                       )}
@@ -811,7 +811,7 @@ export function ReceiptsPage({
                             <span>{isRetrying ? 'Đang gửi lại...' : 'Thử lại'}</span>
                           </button>
                         ) : (
-                          <span className="inline-flex rounded-full bg-[#FFF2E4] px-2.5 py-1 text-[12px] font-semibold text-[#5C4A6B]">
+                          <span className="inline-flex rounded-full bg-[#F5F0E8] px-2.5 py-1 text-[12px] font-semibold text-[#6B6175]">
                             Đã hết 3 lần thử
                           </span>
                         )}
@@ -828,7 +828,7 @@ export function ReceiptsPage({
       {error && (
         <div
           role="alert"
-          className="bb-card flex flex-wrap items-center justify-between gap-3 bg-[#FFE1E8] px-5 py-4 text-[#B8264A]"
+          className="bb-card flex flex-wrap items-center justify-between gap-3 bg-[#F7E6EA] px-5 py-4 text-[#A8475B]"
         >
           <div className="flex items-center gap-2.5 text-[14px] font-semibold">
             <AlertIcon size={18} className="shrink-0" />
@@ -846,16 +846,16 @@ export function ReceiptsPage({
 
       {/* Body: Loading / Empty (Bi Sleep) / 2-Column Split */}
       {loading && drafts.length === 0 ? (
-        <section className="bb-card p-8 text-center text-[14.5px] font-medium text-[#5C4A6B]">
+        <section className="bb-card p-8 text-center text-[14.5px] font-medium text-[#6B6175]">
           Đang tải hàng đợi nháp AI...
         </section>
       ) : drafts.length === 0 ? (
         <section className="bb-card flex flex-col items-center gap-3 px-6 py-10 text-center">
           <PiggyBi mood="sleep" size={124} />
-          <h2 className="font-display mt-1 text-[20px] font-extrabold text-[#2E1F3D]">
+          <h2 className="font-display mt-1 text-[20px] font-bold text-[#3A3142]">
             Hàng đợi Duyệt AI đang trống
           </h2>
-          <p className="max-w-[440px] text-[14.5px] text-[#5C4A6B]">
+          <p className="max-w-[440px] text-[14.5px] text-[#6B6175]">
             Mình đang nghỉ ngơi một chút vì không còn giao dịch nháp nào chờ duyệt. Hãy tải ảnh biên lai
             ở khung phía trên để AI đọc giúp, hoặc ghi giao dịch thủ công trong Sổ giao dịch.
           </p>
@@ -871,12 +871,12 @@ export function ReceiptsPage({
         <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
           {/* Left Column: Draft Queue List */}
           <aside aria-label="Danh sách nháp AI chờ duyệt" className="flex flex-col gap-2.5">
-            <div className="flex items-center justify-between px-1 text-[13px] font-semibold text-[#5C4A6B]">
+            <div className="flex items-center justify-between px-1 text-[13px] font-semibold text-[#6B6175]">
               <span>
                 Đang chờ duyệt:{' '}
-                <strong className="bb-num text-[#8F4300]">{drafts.length} phiếu</strong>
+                <strong className="bb-num text-[#86592A]">{drafts.length} phiếu</strong>
               </span>
-              <span className="inline-flex rounded-full bg-[#FFE9B3] px-2.5 py-0.5 text-[12px] font-bold text-[#8F4300]">
+              <span className="inline-flex rounded-full bg-[#F5EAD4] px-2.5 py-0.5 text-[12px] font-bold text-[#86592A]">
                 draft_ai
               </span>
             </div>
@@ -890,14 +890,14 @@ export function ReceiptsPage({
                   type="button"
                   onClick={() => setSelectedId(tx.id)}
                   className={`bb-queue-card flex w-full flex-col gap-2 p-4 text-left cursor-pointer ${
-                    selected ? 'bb-queue-card-selected' : 'hover:bg-[#FFF2E4]'
+                    selected ? 'bb-queue-card-selected' : 'hover:bg-[#F5F0E8]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <strong className="truncate text-[15px] font-bold text-[#2E1F3D]">
+                    <strong className="truncate text-[15px] font-bold text-[#3A3142]">
                       {tx.merchantOrCounterparty || tx.note || 'Giao dịch nháp AI'}
                     </strong>
-                    <span className="shrink-0 rounded-full bg-[#FFE9B3] px-2 py-0.5 text-[12px] font-bold text-[#8F4300]">
+                    <span className="shrink-0 rounded-full bg-[#F5EAD4] px-2 py-0.5 text-[12px] font-bold text-[#86592A]">
                       draft_ai
                     </span>
                   </div>
@@ -905,35 +905,35 @@ export function ReceiptsPage({
                   <div className="flex items-center justify-between gap-2 text-[13.5px]">
                     <span
                       className={`bb-num font-bold ${
-                        tx.type === 'income' ? 'text-[#0D6B4A]' : 'text-[#B8264A]'
+                        tx.type === 'income' ? 'text-[#2F7559]' : 'text-[#A8475B]'
                       }`}
                     >
                       {tx.type === 'income' ? '+' : '-'}
                       {formatVnd(tx.amountVnd)}
                     </span>
-                    <span className="bb-num text-[13px] text-[#5C4A6B]">
+                    <span className="bb-num text-[13px] text-[#6B6175]">
                       {formatDateShortVi(tx.occurredAt)}
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-[13px] text-[#5C4A6B]">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-[13px] text-[#6B6175]">
                     <div className="flex min-w-0 items-center gap-1.5">
                       <span
                         className="inline-block h-2 w-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: cat?.color || '#7A5C9A' }}
+                        style={{ backgroundColor: cat?.color || '#8C7AA3' }}
                         aria-hidden="true"
                       />
                       <span className="truncate">{cat?.name ?? 'Chưa phân loại'}</span>
                     </div>
                     {tx.suggestionSource === 'account_memory' && (
-                      <span className="inline-flex shrink-0 rounded-full bg-[#D6F2E5] px-2 py-0.5 text-[12px] font-bold text-[#0D6B4A]">
+                      <span className="inline-flex shrink-0 rounded-full bg-[#E2F0E8] px-2 py-0.5 text-[12px] font-bold text-[#2F7559]">
                         Gợi ý từ STK
                       </span>
                     )}
                   </div>
 
                   {(tx.counterpartyAccount || tx.counterpartyBank) && (
-                    <div className="bb-num break-all text-[12.5px] font-semibold text-[#44335A]">
+                    <div className="bb-num break-all text-[12.5px] font-semibold text-[#4E4557]">
                       STK: {formatCounterpartyAccount(tx.counterpartyBank, tx.counterpartyAccount)}
                     </div>
                   )}
@@ -948,12 +948,12 @@ export function ReceiptsPage({
               aria-label="Chi tiết phiếu nháp AI"
               className="bb-card flex min-w-0 flex-col gap-4 p-5 sm:p-6"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F1E1D0] pb-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE2D6] pb-3.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex rounded-full bg-[#FFE9B3] px-3 py-1 text-[12px] font-bold text-[#8F4300]">
+                  <span className="inline-flex rounded-full bg-[#F5EAD4] px-3 py-1 text-[12px] font-bold text-[#86592A]">
                     draft_ai
                   </span>
-                  <span className="text-[13.5px] font-medium text-[#5C4A6B]">
+                  <span className="text-[13.5px] font-medium text-[#6B6175]">
                     Chưa cộng vào tổng thu/chi cho đến khi xác nhận
                   </span>
                 </div>
@@ -993,7 +993,7 @@ export function ReceiptsPage({
               {formError && (
                 <div
                   role="alert"
-                  className="flex items-start gap-2 rounded-[14px] bg-[#FFE1E8] px-3.5 py-3 text-[13.5px] font-semibold text-[#B8264A]"
+                  className="flex items-start gap-2 rounded-[14px] bg-[#F7E6EA] px-3.5 py-3 text-[13.5px] font-semibold text-[#A8475B]"
                 >
                   <AlertIcon size={17} className="mt-0.5 shrink-0" />
                   <span>{formError}</span>
@@ -1003,7 +1003,7 @@ export function ReceiptsPage({
               {activeDraft.suggestionSource === 'account_memory' && (
                 <div
                   role="status"
-                  className="flex items-start gap-2.5 rounded-[14px] border border-[#A9E0C8] bg-[#D6F2E5]/70 px-3.5 py-2.5 text-[13px] font-semibold text-[#0D6B4A]"
+                  className="flex items-start gap-2.5 rounded-[14px] border border-[#C5DFD1] bg-[#E2F0E8]/70 px-3.5 py-2.5 text-[13px] font-semibold text-[#2F7559]"
                 >
                   <CheckIcon size={16} className="mt-0.5 shrink-0" />
                   <span className="min-w-0">
@@ -1021,7 +1021,7 @@ export function ReceiptsPage({
               >
                 {activeDraft.attachmentId && (
                   <div className="flex min-w-0 flex-col gap-2">
-                    <span className="text-[13.5px] font-semibold text-[#44335A]">
+                    <span className="text-[13.5px] font-semibold text-[#4E4557]">
                       Ảnh biên lai gốc
                     </span>
                     <ReceiptImagePreview
@@ -1040,15 +1040,15 @@ export function ReceiptsPage({
                 <div
                   role="group"
                   aria-label="Loại giao dịch"
-                  className="grid grid-cols-2 rounded-full border border-[#E3C9AE] bg-[#FFF2E4] p-1"
+                  className="grid grid-cols-2 rounded-full border border-[#DDD2C3] bg-[#F5F0E8] p-1"
                 >
                   <button
                     type="button"
                     onClick={() => handleSwitchType('expense')}
                     className={`min-h-[40px] rounded-full px-4 py-1.5 text-[14px] font-bold transition cursor-pointer ${
                       txType === 'expense'
-                        ? 'bg-[#FFC94D] text-[#3B2A4A]'
-                        : 'text-[#44335A] hover:text-[#2E1F3D]'
+                        ? 'bg-[#F1D592] text-[#3A3142]'
+                        : 'text-[#4E4557] hover:text-[#3A3142]'
                     }`}
                   >
                     Khoản chi
@@ -1058,8 +1058,8 @@ export function ReceiptsPage({
                     onClick={() => handleSwitchType('income')}
                     className={`min-h-[40px] rounded-full px-4 py-1.5 text-[14px] font-bold transition cursor-pointer ${
                       txType === 'income'
-                        ? 'bg-[#FFC94D] text-[#3B2A4A]'
-                        : 'text-[#44335A] hover:text-[#2E1F3D]'
+                        ? 'bg-[#F1D592] text-[#3A3142]'
+                        : 'text-[#4E4557] hover:text-[#3A3142]'
                     }`}
                   >
                     Khoản thu
@@ -1068,7 +1068,7 @@ export function ReceiptsPage({
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <label className="flex flex-col gap-1.5">
-                    <span className="text-[13.5px] font-semibold text-[#44335A]">
+                    <span className="text-[13.5px] font-semibold text-[#4E4557]">
                       Số tiền (số nguyên VND)
                     </span>
                     <input
@@ -1081,7 +1081,7 @@ export function ReceiptsPage({
                       disabled={saving}
                       required
                     />
-                    <span className="bb-num text-[12.5px] font-medium text-[#5C4A6B]">
+                    <span className="bb-num text-[12.5px] font-medium text-[#6B6175]">
                       {parsedPreviewAmount !== null
                         ? `Hiển thị: ${txType === 'income' ? '+' : '-'}${formatVnd(parsedPreviewAmount)}`
                         : 'Nhập số nguyên dương > 0'}
@@ -1089,7 +1089,7 @@ export function ReceiptsPage({
                   </label>
 
                   <label className="flex flex-col gap-1.5">
-                    <span className="text-[13.5px] font-semibold text-[#44335A]">Danh mục</span>
+                    <span className="text-[13.5px] font-semibold text-[#4E4557]">Danh mục</span>
                     <select
                       className="bb-input"
                       value={categoryId}
@@ -1111,7 +1111,7 @@ export function ReceiptsPage({
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <label className="flex flex-col gap-1.5">
-                    <span className="text-[13.5px] font-semibold text-[#44335A]">
+                    <span className="text-[13.5px] font-semibold text-[#4E4557]">
                       Nơi chi / Đối tác
                     </span>
                     <input
@@ -1129,7 +1129,7 @@ export function ReceiptsPage({
                   </label>
 
                   <label className="flex flex-col gap-1.5">
-                    <span className="text-[13.5px] font-semibold text-[#44335A]">
+                    <span className="text-[13.5px] font-semibold text-[#4E4557]">
                       Thời gian phát sinh (UTC+7)
                     </span>
                     <input
@@ -1145,7 +1145,7 @@ export function ReceiptsPage({
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <label className="flex flex-col gap-1.5">
-                    <span className="text-[13.5px] font-semibold text-[#44335A]">Ngân hàng nhận</span>
+                    <span className="text-[13.5px] font-semibold text-[#4E4557]">Ngân hàng nhận</span>
                     <input
                       type="text"
                       className="bb-input"
@@ -1161,7 +1161,7 @@ export function ReceiptsPage({
                   </label>
 
                   <label className="flex flex-col gap-1.5">
-                    <span className="text-[13.5px] font-semibold text-[#44335A]">
+                    <span className="text-[13.5px] font-semibold text-[#4E4557]">
                       Số tài khoản nhận (đầy đủ)
                     </span>
                     <input
@@ -1177,7 +1177,7 @@ export function ReceiptsPage({
                 </div>
 
                 {counterpartyAccount.trim().length >= 4 && (
-                  <p className="-mt-2 text-[12.5px] text-[#5C4A6B]">
+                  <p className="-mt-2 text-[12.5px] text-[#6B6175]">
                     Khi xác nhận hoặc sửa lại, BillBox sẽ tự nhớ danh mục &amp; tên đối tác gần nhất và đồng bộ cho các phiếu nháp cùng STK.
                   </p>
                 )}
@@ -1188,15 +1188,15 @@ export function ReceiptsPage({
                       merchant.trim() !== lookedUpRule.preferredMerchant)) && (
                     <div
                       role="status"
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#A9E0C8] bg-[#D6F2E5]/70 px-3.5 py-2 text-[13px] font-semibold text-[#0D6B4A]"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#C5DFD1] bg-[#E2F0E8]/70 px-3.5 py-2 text-[13px] font-semibold text-[#2F7559]"
                     >
                       <span className="min-w-0 flex-1">
                         Đã có gợi ý cho STK này:{' '}
-                        <strong className="font-bold text-[#2E1F3D]">
+                        <strong className="font-bold text-[#3A3142]">
                           {lookedUpRule.preferredMerchant || 'Chưa đặt tên'}
                         </strong>{' '}
                         ·{' '}
-                        <strong className="font-bold text-[#2E1F3D]">
+                        <strong className="font-bold text-[#3A3142]">
                           {(lookedUpRule.categoryId &&
                             categoryById.get(lookedUpRule.categoryId)?.name) ||
                             'Chưa phân loại'}
@@ -1222,7 +1222,7 @@ export function ReceiptsPage({
                   )}
 
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[13.5px] font-semibold text-[#44335A]">Ghi chú</span>
+                  <span className="text-[13.5px] font-semibold text-[#4E4557]">Ghi chú</span>
                   <input
                     type="text"
                     className="bb-input"

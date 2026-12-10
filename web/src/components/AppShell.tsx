@@ -70,11 +70,11 @@ export function AppShell({
   const roleLabel = user.role === 'admin' ? 'Admin' : 'Thành viên';
 
   return (
-    <div className="min-h-dvh bg-[#FFF7EC] text-[#2E1F3D] md:grid md:grid-cols-[228px_minmax(0,1fr)]">
-      {/* Desktop Sidebar (228px, #FFEEDE) */}
+    <div className="min-h-dvh bg-[#FAF7F2] text-[#3A3142] md:grid md:grid-cols-[228px_minmax(0,1fr)]">
+      {/* Desktop Sidebar (228px, #F3EDE4) */}
       <aside
         aria-label="Điều hướng chính"
-        className="hidden md:sticky md:top-0 md:flex md:h-dvh md:flex-col md:justify-between md:bg-[#FFEEDE] md:px-3.5 md:py-5"
+        className="hidden md:sticky md:top-0 md:flex md:h-dvh md:flex-col md:justify-between md:bg-[#F3EDE4] md:px-3.5 md:py-5"
       >
         <div className="flex flex-col gap-5">
           {/* Brand Logo Bi */}
@@ -84,16 +84,16 @@ export function AppShell({
                 <PiggyBi mood="happy" size={34} />
               </div>
               <div className="min-w-0">
-                <div className="font-display text-[19px] font-extrabold leading-tight tracking-tight text-[#2E1F3D]">
+                <div className="font-display text-[19px] font-bold leading-tight tracking-tight text-[#3A3142]">
                   BillBox
                 </div>
-                <div className="text-[12px] font-medium text-[#5C4A6B] whitespace-nowrap">
+                <div className="text-[12px] font-medium text-[#6B6175] whitespace-nowrap">
                   Sổ chi tiêu riêng tư
                 </div>
               </div>
             </div>
             <span
-              className="inline-flex items-center rounded-full bg-[#FFFFFF] px-2.5 py-0.5 text-[12px] font-bold text-[#C23C26] shadow-[0_2px_0_rgba(59,42,74,0.05)]"
+              className="inline-flex items-center rounded-full bg-[#FFFFFF] px-2.5 py-0.5 text-[12px] font-bold text-[#B0574C] shadow-[0_2px_0_rgba(59,42,74,0.05)]"
               title="Dữ liệu tài chính tách biệt hoàn toàn theo từng tài khoản"
             >
               Zero-Peek
@@ -112,19 +112,19 @@ export function AppShell({
                   onClick={() => onSelectTab(item.id)}
                   className={`flex min-h-[44px] w-full items-center justify-between rounded-[14px] px-3 py-2.5 text-left text-[14.5px] font-semibold transition cursor-pointer ${
                     active
-                      ? 'bg-[#FFFFFF] text-[#2E1F3D] shadow-[0_3px_0_rgba(59,42,74,0.07)]'
-                      : 'text-[#44335A] hover:bg-[#FFF2E4] hover:text-[#2E1F3D]'
+                      ? 'bg-[#FFFFFF] text-[#3A3142] shadow-[0_3px_0_rgba(59,42,74,0.07)]'
+                      : 'text-[#4E4557] hover:bg-[#F5F0E8] hover:text-[#3A3142]'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
-                    <span className={active ? 'text-[#C23C26]' : 'text-[#5C4A6B]'}>
+                    <span className={active ? 'text-[#B0574C]' : 'text-[#6B6175]'}>
                       {renderTabIcon(item.id)}
                     </span>
                     <span className="truncate">{item.label}</span>
                   </span>
                   {item.id === 'receipts' && draftCount > 0 && (
                     <span
-                      className="bb-num inline-flex min-w-[24px] items-center justify-center rounded-full bg-[#FFE9B3] px-2 py-0.5 text-[12px] font-bold text-[#8F4300]"
+                      className="bb-num inline-flex min-w-[24px] items-center justify-center rounded-full bg-[#F5EAD4] px-2 py-0.5 text-[12px] font-bold text-[#86592A]"
                       aria-label={`${draftCount} nháp AI chờ duyệt`}
                     >
                       {draftCount}
@@ -137,19 +137,19 @@ export function AppShell({
         </div>
 
         {/* Sidebar Footer: User + Logout + Schema status */}
-        <div className="flex flex-col gap-3 border-t border-[#F1E1D0] pt-4">
+        <div className="flex flex-col gap-3 border-t border-[#EAE2D6] pt-4">
           <div className="flex items-center gap-2.5 px-1">
             <div
               aria-hidden="true"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FFE1D8] text-[13px] font-bold text-[#C23C26]"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F6E3DC] text-[13px] font-bold text-[#B0574C]"
             >
               {getInitials(user.displayName)}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[13.5px] font-bold leading-snug text-[#2E1F3D]">
+              <div className="truncate text-[13.5px] font-bold leading-snug text-[#3A3142]">
                 {user.displayName}
               </div>
-              <div className="truncate text-[12px] font-medium text-[#5C4A6B]">
+              <div className="truncate text-[12px] font-medium text-[#6B6175]">
                 {roleLabel} · {user.email}
               </div>
             </div>
@@ -165,10 +165,10 @@ export function AppShell({
           </button>
 
           {health && (
-            <div className="flex flex-wrap items-center gap-1.5 px-1 text-[12px] font-medium text-[#5C4A6B]">
+            <div className="flex flex-wrap items-center gap-1.5 px-1 text-[12px] font-medium text-[#6B6175]">
               <span
                 className={`inline-block h-2 w-2 rounded-full ${
-                  health.dbConnected ? 'bg-[#0D6B4A]' : 'bg-[#8F4300]'
+                  health.dbConnected ? 'bg-[#2F7559]' : 'bg-[#86592A]'
                 }`}
               />
               <span className="bb-num">{health.dbSchema}</span>
@@ -188,10 +188,10 @@ export function AppShell({
               aria-live="polite"
               className={`flex items-center justify-between gap-3 rounded-[16px] px-4 py-3 text-[14px] font-semibold shadow-[0_4px_0_rgba(59,42,74,0.07)] ${
                 notice.kind === 'error'
-                  ? 'bg-[#FFE1E8] text-[#B8264A]'
+                  ? 'bg-[#F7E6EA] text-[#A8475B]'
                   : notice.kind === 'success'
-                    ? 'bg-[#D6F2E5] text-[#0D6B4A]'
-                    : 'bg-[#FFFFFF] text-[#2E1F3D]'
+                    ? 'bg-[#E2F0E8] text-[#2F7559]'
+                    : 'bg-[#FFFFFF] text-[#3A3142]'
               }`}
             >
               <span className="min-w-0 flex-1 break-words">{notice.text}</span>
@@ -213,7 +213,7 @@ export function AppShell({
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Điều hướng di động"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-[#F1E1D0] bg-[#FFEEDE]/95 px-1 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))] backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-[#EAE2D6] bg-[#F3EDE4]/95 px-1 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))] backdrop-blur md:hidden"
       >
         {NAV_ITEMS.map((item) => {
           const active = item.id === activeTab;
@@ -224,13 +224,13 @@ export function AppShell({
               aria-current={active ? 'page' : undefined}
               onClick={() => onSelectTab(item.id)}
               className={`relative flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 text-[12px] leading-tight transition cursor-pointer ${
-                active ? 'font-bold text-[#C23C26]' : 'font-semibold text-[#5C4A6B]'
+                active ? 'font-bold text-[#B0574C]' : 'font-semibold text-[#6B6175]'
               }`}
             >
               <span className="relative inline-flex">
                 {renderTabIcon(item.id)}
                 {item.id === 'receipts' && draftCount > 0 && (
-                  <span className="bb-num absolute -top-1.5 -right-3 inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#FFE9B3] px-1 text-[12px] font-bold leading-4 text-[#8F4300] shadow-xs">
+                  <span className="bb-num absolute -top-1.5 -right-3 inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#F5EAD4] px-1 text-[12px] font-bold leading-4 text-[#86592A] shadow-xs">
                     {draftCount}
                   </span>
                 )}

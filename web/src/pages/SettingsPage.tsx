@@ -362,7 +362,7 @@ export function SettingsPage({
   const startEditCategory = (cat: Category) => {
     setEditingCatId(cat.id);
     setEditCatName(cat.name);
-    setEditCatColor(cat.color || '#7A5C9A');
+    setEditCatColor(cat.color || '#8C7AA3');
     setConfirmDeleteCatId(null);
     setCatError(null);
   };
@@ -468,10 +468,10 @@ export function SettingsPage({
     <div className="flex min-w-0 flex-col gap-5 px-4 py-5 md:px-7 md:py-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-display text-[22px] font-extrabold leading-tight text-[#2E1F3D]">
+          <h1 className="font-display text-[22px] font-bold leading-tight text-[#3A3142]">
             Cài đặt &amp; Riêng tư
           </h1>
-          <p className="mt-1 text-[14px] text-[#5C4A6B]">
+          <p className="mt-1 text-[14px] text-[#6B6175]">
             Quản lý danh mục cá nhân, kiểm tra kết nối máy chủ và phạm vi bảo mật Zero-Peek.
           </p>
         </div>
@@ -482,10 +482,10 @@ export function SettingsPage({
         {/* Personal Categories */}
         <section className="bb-card flex min-w-0 flex-col gap-4 p-5">
           <div>
-            <h2 className="font-display text-[17.5px] font-extrabold text-[#2E1F3D]">
+            <h2 className="font-display text-[17.5px] font-bold text-[#3A3142]">
               Danh mục cá nhân
             </h2>
-            <p className="mt-0.5 text-[13.5px] text-[#5C4A6B]">
+            <p className="mt-0.5 text-[13.5px] text-[#6B6175]">
               Riêng từng tài khoản · Xóa danh mục sẽ giữ giao dịch ở mục Chưa phân loại.
             </p>
           </div>
@@ -493,7 +493,7 @@ export function SettingsPage({
           {catError && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-[14px] bg-[#FFE1E8] px-3.5 py-3 text-[13.5px] font-semibold text-[#B8264A]"
+              className="flex items-start gap-2 rounded-[14px] bg-[#F7E6EA] px-3.5 py-3 text-[13.5px] font-semibold text-[#A8475B]"
             >
               <AlertIcon size={17} className="mt-0.5 shrink-0" />
               <span>{catError}</span>
@@ -519,7 +519,7 @@ export function SettingsPage({
                 value={catType}
                 onChange={(e) => setCatType(e.target.value as TransactionType)}
                 disabled={catBusy}
-                className="min-h-[44px] rounded-[12px] border border-[#E3C9AE] bg-[#FFFFFF] px-3 py-2 text-[14px] font-semibold text-[#2E1F3D]"
+                className="min-h-[44px] rounded-[12px] border border-[#DDD2C3] bg-[#FFFFFF] px-3 py-2 text-[14px] font-semibold text-[#3A3142]"
               >
                 <option value="expense">Chi</option>
                 <option value="income">Thu</option>
@@ -528,7 +528,7 @@ export function SettingsPage({
 
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[13px] font-semibold text-[#44335A]">Màu chấm:</span>
+                <span className="text-[13px] font-semibold text-[#4E4557]">Màu chấm:</span>
                 {COLOR_PRESETS.map((hex) => (
                   <button
                     key={hex}
@@ -537,8 +537,8 @@ export function SettingsPage({
                     onClick={() => setCatColor(hex)}
                     className={`flex h-7 w-7 items-center justify-center rounded-full border transition cursor-pointer ${
                       catColor.toUpperCase() === hex.toUpperCase()
-                        ? 'border-[#2E1F3D] ring-2 ring-[#C23C26]/40'
-                        : 'border-[#E3C9AE]'
+                        ? 'border-[#3A3142] ring-2 ring-[#B0574C]/40'
+                        : 'border-[#DDD2C3]'
                     }`}
                     style={{ backgroundColor: '#FFFFFF' }}
                   >
@@ -553,7 +553,7 @@ export function SettingsPage({
                   aria-label="Chọn màu tùy chỉnh"
                   value={catColor}
                   onChange={(e) => setCatColor(e.target.value)}
-                  className="h-8 w-9 cursor-pointer rounded-[8px] border border-[#E3C9AE] bg-[#FFFFFF] p-0.5"
+                  className="h-8 w-9 cursor-pointer rounded-[8px] border border-[#DDD2C3] bg-[#FFFFFF] p-0.5"
                 />
               </div>
 
@@ -571,7 +571,7 @@ export function SettingsPage({
           {/* Category List */}
           <div className="flex flex-col gap-2">
             {categories.length === 0 ? (
-              <div className="rounded-[14px] bg-[#FFF2E4] px-4 py-6 text-center text-[14px] text-[#5C4A6B]">
+              <div className="rounded-[14px] bg-[#F5F0E8] px-4 py-6 text-center text-[14px] text-[#6B6175]">
                 Bạn chưa có danh mục nào.
               </div>
             ) : (
@@ -583,14 +583,14 @@ export function SettingsPage({
                   return (
                     <div
                       key={cat.id}
-                      className="flex flex-wrap items-center gap-2 rounded-[14px] border border-[#E3C9AE] bg-[#FFF2E4] p-3"
+                      className="flex flex-wrap items-center gap-2 rounded-[14px] border border-[#DDD2C3] bg-[#F5F0E8] p-3"
                     >
                       <input
                         type="color"
                         aria-label="Sửa màu danh mục"
                         value={editCatColor}
                         onChange={(e) => setEditCatColor(e.target.value)}
-                        className="h-9 w-10 shrink-0 cursor-pointer rounded-[8px] border border-[#E3C9AE] bg-[#FFFFFF] p-0.5"
+                        className="h-9 w-10 shrink-0 cursor-pointer rounded-[8px] border border-[#DDD2C3] bg-[#FFFFFF] p-0.5"
                       />
                       <input
                         type="text"
@@ -628,22 +628,22 @@ export function SettingsPage({
                 return (
                   <div
                     key={cat.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#F1E1D0] bg-[#FFF2E4] px-3.5 py-2.5"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#EAE2D6] bg-[#F5F0E8] px-3.5 py-2.5"
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span
                         className="inline-block h-2 w-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: cat.color || '#7A5C9A' }}
+                        style={{ backgroundColor: cat.color || '#8C7AA3' }}
                         aria-hidden="true"
                       />
-                      <strong className="truncate text-[14.5px] font-bold text-[#2E1F3D]">
+                      <strong className="truncate text-[14.5px] font-bold text-[#3A3142]">
                         {cat.name}
                       </strong>
                       <span
                         className={`inline-flex shrink-0 rounded-full px-2 py-0.5 text-[12px] font-bold ${
                           cat.type === 'income'
-                            ? 'bg-[#D6F2E5] text-[#0D6B4A]'
-                            : 'bg-[#FFFFFF] text-[#44335A]'
+                            ? 'bg-[#E2F0E8] text-[#2F7559]'
+                            : 'bg-[#FFFFFF] text-[#4E4557]'
                         }`}
                       >
                         {cat.type === 'income' ? 'Thu' : 'Chi'}
@@ -677,7 +677,7 @@ export function SettingsPage({
                             onClick={() => startEditCategory(cat)}
                             disabled={catBusy}
                             aria-label={`Sửa danh mục ${cat.name}`}
-                            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F1E1D0] bg-[#FFFFFF] text-[#44335A] hover:border-[#E3C9AE] hover:text-[#2E1F3D] cursor-pointer"
+                            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#EAE2D6] bg-[#FFFFFF] text-[#4E4557] hover:border-[#DDD2C3] hover:text-[#3A3142] cursor-pointer"
                           >
                             <EditIcon size={15} />
                           </button>
@@ -686,7 +686,7 @@ export function SettingsPage({
                             onClick={() => void handleDeleteCategory(cat)}
                             disabled={catBusy}
                             aria-label={`Xóa danh mục ${cat.name}`}
-                            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F1E1D0] bg-[#FFFFFF] text-[#B8264A] hover:bg-[#FFE1E8] cursor-pointer"
+                            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#EAE2D6] bg-[#FFFFFF] text-[#A8475B] hover:bg-[#F7E6EA] cursor-pointer"
                           >
                             <TrashIcon size={15} />
                           </button>
@@ -706,27 +706,27 @@ export function SettingsPage({
           <section className="bb-card flex flex-col gap-4 p-5">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h2 className="font-display text-[17.5px] font-extrabold text-[#2E1F3D]">
+                <h2 className="font-display text-[17.5px] font-bold text-[#3A3142]">
                   Tài khoản hiện tại
                 </h2>
-                <p className="mt-0.5 text-[13.5px] text-[#5C4A6B]">
+                <p className="mt-0.5 text-[13.5px] text-[#6B6175]">
                   Mọi truy vấn dữ liệu được khóa chặt theo mã tài khoản của bạn.
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#FFE1D8] px-3 py-1 text-[12px] font-bold text-[#C23C26]">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#F6E3DC] px-3 py-1 text-[12px] font-bold text-[#B0574C]">
                 <SettingsShieldIcon size={13} />
                 <span>{user.role === 'admin' ? 'Admin' : 'Thành viên'}</span>
               </span>
             </div>
 
             <dl className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div className="rounded-[14px] border border-[#F1E1D0] bg-[#FFF2E4] px-3.5 py-2.5">
-                <dt className="text-[12.5px] font-semibold text-[#5C4A6B]">Tên hiển thị</dt>
-                <dd className="mt-0.5 text-[14.5px] font-bold text-[#2E1F3D]">{user.displayName}</dd>
+              <div className="rounded-[14px] border border-[#EAE2D6] bg-[#F5F0E8] px-3.5 py-2.5">
+                <dt className="text-[12.5px] font-semibold text-[#6B6175]">Tên hiển thị</dt>
+                <dd className="mt-0.5 text-[14.5px] font-bold text-[#3A3142]">{user.displayName}</dd>
               </div>
-              <div className="rounded-[14px] border border-[#F1E1D0] bg-[#FFF2E4] px-3.5 py-2.5">
-                <dt className="text-[12.5px] font-semibold text-[#5C4A6B]">Email đăng nhập</dt>
-                <dd className="mt-0.5 truncate text-[14.5px] font-bold text-[#2E1F3D]">{user.email}</dd>
+              <div className="rounded-[14px] border border-[#EAE2D6] bg-[#F5F0E8] px-3.5 py-2.5">
+                <dt className="text-[12.5px] font-semibold text-[#6B6175]">Email đăng nhập</dt>
+                <dd className="mt-0.5 truncate text-[14.5px] font-bold text-[#3A3142]">{user.email}</dd>
               </div>
             </dl>
 
@@ -746,10 +746,10 @@ export function SettingsPage({
           <section className="bb-card flex flex-col gap-4 p-5">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h2 className="font-display text-[17.5px] font-extrabold text-[#2E1F3D]">
+                <h2 className="font-display text-[17.5px] font-bold text-[#3A3142]">
                   Trạng thái kết nối
                 </h2>
-                <p className="mt-0.5 text-[13.5px] text-[#5C4A6B]">
+                <p className="mt-0.5 text-[13.5px] text-[#6B6175]">
                   Kiểm tra trực tiếp máy chủ BillBox và schema PostgreSQL.
                 </p>
               </div>
@@ -767,34 +767,34 @@ export function SettingsPage({
             {healthError && (
               <div
                 role="alert"
-                className="rounded-[14px] bg-[#FFE1E8] px-3.5 py-3 text-[13.5px] font-semibold text-[#B8264A]"
+                className="rounded-[14px] bg-[#F7E6EA] px-3.5 py-3 text-[13.5px] font-semibold text-[#A8475B]"
               >
                 {healthError}
               </div>
             )}
 
             <dl className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div className="rounded-[14px] border border-[#F1E1D0] bg-[#FFF2E4] px-3.5 py-2.5">
-                <dt className="text-[12.5px] font-semibold text-[#5C4A6B]">Dịch vụ API</dt>
-                <dd className="mt-0.5 text-[14.5px] font-bold text-[#0D6B4A]">
+              <div className="rounded-[14px] border border-[#EAE2D6] bg-[#F5F0E8] px-3.5 py-2.5">
+                <dt className="text-[12.5px] font-semibold text-[#6B6175]">Dịch vụ API</dt>
+                <dd className="mt-0.5 text-[14.5px] font-bold text-[#2F7559]">
                   {health ? `${health.status.toUpperCase()} · ${health.app}` : 'Chưa rõ'}
                 </dd>
               </div>
-              <div className="rounded-[14px] border border-[#F1E1D0] bg-[#FFF2E4] px-3.5 py-2.5">
-                <dt className="text-[12.5px] font-semibold text-[#5C4A6B]">Schema PostgreSQL</dt>
-                <dd className="bb-num mt-0.5 text-[14.5px] font-bold text-[#2E1F3D]">
+              <div className="rounded-[14px] border border-[#EAE2D6] bg-[#F5F0E8] px-3.5 py-2.5">
+                <dt className="text-[12.5px] font-semibold text-[#6B6175]">Schema PostgreSQL</dt>
+                <dd className="bb-num mt-0.5 text-[14.5px] font-bold text-[#3A3142]">
                   {health?.dbSchema ?? '—'}
                 </dd>
               </div>
-              <div className="rounded-[14px] border border-[#F1E1D0] bg-[#FFF2E4] px-3.5 py-2.5 sm:col-span-2">
-                <dt className="text-[12.5px] font-semibold text-[#5C4A6B]">Kết nối cơ sở dữ liệu</dt>
+              <div className="rounded-[14px] border border-[#EAE2D6] bg-[#F5F0E8] px-3.5 py-2.5 sm:col-span-2">
+                <dt className="text-[12.5px] font-semibold text-[#6B6175]">Kết nối cơ sở dữ liệu</dt>
                 <dd className="mt-1 flex items-center gap-2 text-[14px] font-bold">
                   <span
                     className={`inline-block h-2.5 w-2.5 rounded-full ${
-                      health?.dbConnected ? 'bg-[#0D6B4A]' : 'bg-[#8F4300]'
+                      health?.dbConnected ? 'bg-[#2F7559]' : 'bg-[#86592A]'
                     }`}
                   />
-                  <span className={health?.dbConnected ? 'text-[#0D6B4A]' : 'text-[#8F4300]'}>
+                  <span className={health?.dbConnected ? 'text-[#2F7559]' : 'text-[#86592A]'}>
                     {health?.dbConnected ? 'Đã kết nối ổn định' : 'Chưa kết nối cơ sở dữ liệu'}
                   </span>
                 </dd>
@@ -809,18 +809,18 @@ export function SettingsPage({
           >
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h2 className="font-display text-[17.5px] font-extrabold text-[#2E1F3D]">
+                <h2 className="font-display text-[17.5px] font-bold text-[#3A3142]">
                   Ứng dụng di động &amp; Nhắc ghi hằng ngày
                 </h2>
-                <p className="mt-0.5 text-[13.5px] text-[#5C4A6B]">
+                <p className="mt-0.5 text-[13.5px] text-[#6B6175]">
                   Đổi máy chủ API cho bản Android và đặt lịch nhắc ghi sổ cục bộ ngoại tuyến.
                 </p>
               </div>
               <span
                 className={`inline-flex items-center rounded-full px-3 py-1 text-[12px] font-bold ${
                   nativeAndroid
-                    ? 'bg-[#D6F2E5] text-[#0D6B4A]'
-                    : 'bg-[#FFF2E4] text-[#44335A]'
+                    ? 'bg-[#E2F0E8] text-[#2F7559]'
+                    : 'bg-[#F5F0E8] text-[#4E4557]'
                 }`}
               >
                 {nativeAndroid ? 'Android APK' : 'Trình duyệt Web'}
@@ -828,9 +828,9 @@ export function SettingsPage({
             </div>
 
             {/* API Endpoint Block */}
-            <div className="flex flex-col gap-2.5 rounded-[16px] border border-[#F1E1D0] bg-[#FFF2E4]/70 p-3.5">
-              <div className="flex items-center gap-2 text-[14px] font-bold text-[#2E1F3D]">
-                <ServerIcon size={15} className="shrink-0 text-[#C23C26]" />
+            <div className="flex flex-col gap-2.5 rounded-[16px] border border-[#EAE2D6] bg-[#F5F0E8]/70 p-3.5">
+              <div className="flex items-center gap-2 text-[14px] font-bold text-[#3A3142]">
+                <ServerIcon size={15} className="shrink-0 text-[#B0574C]" />
                 <span>Địa chỉ máy chủ API</span>
               </div>
 
@@ -841,8 +841,8 @@ export function SettingsPage({
                   onClick={() => void handleSaveApiBaseUrl(DEFAULT_NATIVE_API_BASE_URL)}
                   className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
                     apiUrlInput === DEFAULT_NATIVE_API_BASE_URL
-                      ? 'bg-[#C23C26] text-[#FFFFFF]'
-                      : 'border border-[#E3C9AE] bg-[#FFFFFF] text-[#44335A] hover:bg-[#FFEEDE]'
+                      ? 'bg-[#B0574C] text-[#FFFFFF]'
+                      : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F3EDE4]'
                   }`}
                 >
                   HomeServer (HTTPS)
@@ -853,8 +853,8 @@ export function SettingsPage({
                   onClick={() => void handleSaveApiBaseUrl(USB_DEBUG_API_BASE_URL)}
                   className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
                     apiUrlInput === USB_DEBUG_API_BASE_URL
-                      ? 'bg-[#C23C26] text-[#FFFFFF]'
-                      : 'border border-[#E3C9AE] bg-[#FFFFFF] text-[#44335A] hover:bg-[#FFEEDE]'
+                      ? 'bg-[#B0574C] text-[#FFFFFF]'
+                      : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F3EDE4]'
                   }`}
                 >
                   USB Debug (127.0.0.1:8095)
@@ -866,8 +866,8 @@ export function SettingsPage({
                     onClick={() => void handleSaveApiBaseUrl('')}
                     className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
                       apiUrlInput === ''
-                        ? 'bg-[#C23C26] text-[#FFFFFF]'
-                        : 'border border-[#E3C9AE] bg-[#FFFFFF] text-[#44335A] hover:bg-[#FFEEDE]'
+                        ? 'bg-[#B0574C] text-[#FFFFFF]'
+                        : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F3EDE4]'
                     }`}
                   >
                     Mặc định cùng tên miền
@@ -900,7 +900,7 @@ export function SettingsPage({
               {apiUrlError && (
                 <p
                   role="alert"
-                  className="rounded-[10px] bg-[#FFE1E8] px-3 py-2 text-[13px] font-semibold text-[#B8264A]"
+                  className="rounded-[10px] bg-[#F7E6EA] px-3 py-2 text-[13px] font-semibold text-[#A8475B]"
                 >
                   {apiUrlError}
                 </p>
@@ -910,25 +910,25 @@ export function SettingsPage({
             {/* Offline Daily Reminder Block */}
             <form
               onSubmit={(e) => void handleSaveReminder(e)}
-              className="flex flex-col gap-3 rounded-[16px] border border-[#F1E1D0] bg-[#FFF2E4]/70 p-3.5"
+              className="flex flex-col gap-3 rounded-[16px] border border-[#EAE2D6] bg-[#F5F0E8]/70 p-3.5"
               noValidate
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-[14px] font-bold text-[#2E1F3D]">
-                  <BellIcon size={15} className="shrink-0 text-[#C23C26]" />
+                <div className="flex items-center gap-2 text-[14px] font-bold text-[#3A3142]">
+                  <BellIcon size={15} className="shrink-0 text-[#B0574C]" />
                   <span>Nhắc ghi sổ hằng ngày (ngoại tuyến)</span>
                 </div>
                 <div
                   role="group"
                   aria-label="Bật tắt nhắc ghi hằng ngày"
-                  className="inline-flex rounded-full border border-[#E3C9AE] bg-[#FFFFFF] p-0.5"
+                  className="inline-flex rounded-full border border-[#DDD2C3] bg-[#FFFFFF] p-0.5"
                 >
                   <button
                     type="button"
                     onClick={() => setReminderEnabled(true)}
                     disabled={savingReminder}
                     className={`min-h-[32px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
-                      reminderEnabled ? 'bg-[#FFC94D] text-[#3B2A4A]' : 'text-[#5C4A6B]'
+                      reminderEnabled ? 'bg-[#F1D592] text-[#3A3142]' : 'text-[#6B6175]'
                     }`}
                   >
                     Bật
@@ -938,7 +938,7 @@ export function SettingsPage({
                     onClick={() => setReminderEnabled(false)}
                     disabled={savingReminder}
                     className={`min-h-[32px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
-                      !reminderEnabled ? 'bg-[#FFE1D8] text-[#C23C26]' : 'text-[#5C4A6B]'
+                      !reminderEnabled ? 'bg-[#F6E3DC] text-[#B0574C]' : 'text-[#6B6175]'
                     }`}
                   >
                     Tắt
@@ -948,7 +948,7 @@ export function SettingsPage({
 
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <label className="flex flex-col gap-1">
-                  <span className="text-[12.5px] font-semibold text-[#44335A]">
+                  <span className="text-[12.5px] font-semibold text-[#4E4557]">
                     Giờ nhắc mỗi ngày
                   </span>
                   <input
@@ -970,7 +970,7 @@ export function SettingsPage({
                 </button>
               </div>
 
-              <p className="text-[12.5px] text-[#5C4A6B]">
+              <p className="text-[12.5px] text-[#6B6175]">
                 {nativeAndroid
                   ? 'Thông báo lặp lại hằng ngày ngay trên máy Android, không cần Internet hay Firebase.'
                   : 'Cài đặt được lưu trên trình duyệt; thông báo đẩy cục bộ hoạt động khi mở trên ứng dụng BillBox Android.'}
@@ -979,7 +979,7 @@ export function SettingsPage({
               {reminderError && (
                 <p
                   role="alert"
-                  className="rounded-[10px] bg-[#FFE1E8] px-3 py-2 text-[13px] font-semibold text-[#B8264A]"
+                  className="rounded-[10px] bg-[#F7E6EA] px-3 py-2 text-[13px] font-semibold text-[#A8475B]"
                 >
                   {reminderError}
                 </p>
@@ -994,10 +994,10 @@ export function SettingsPage({
           >
             <div className="flex flex-wrap items-start justify-between gap-2.5">
               <div className="min-w-0 flex-1">
-                <h2 className="font-display text-[17.5px] font-extrabold text-[#2E1F3D]">
+                <h2 className="font-display text-[17.5px] font-bold text-[#3A3142]">
                   Cập nhật ứng dụng
                 </h2>
-                <p className="mt-0.5 text-[13.5px] text-[#5C4A6B]">
+                <p className="mt-0.5 text-[13.5px] text-[#6B6175]">
                   {nativeAndroid
                     ? 'Kiểm tra và cài đặt trực tiếp bản APK mới từ máy chủ hoặc GitHub Releases.'
                     : 'Bản Web luôn tự động cập nhật theo HomeServer; kiểm tra và tải APK Android tại đây.'}
@@ -1014,9 +1014,9 @@ export function SettingsPage({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#F1E1D0] bg-[#FFF2E4]/70 px-3.5 py-2.5 text-[13.5px]">
-              <span className="font-semibold text-[#44335A]">Phiên bản hiện tại</span>
-              <span className="bb-num font-bold text-[#2E1F3D]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#EAE2D6] bg-[#F5F0E8]/70 px-3.5 py-2.5 text-[13.5px]">
+              <span className="font-semibold text-[#4E4557]">Phiên bản hiện tại</span>
+              <span className="bb-num font-bold text-[#3A3142]">
                 {nativeAndroid && updateResult?.installed
                   ? `Android v${updateResult.installed.versionName} (mã ${updateResult.installed.versionCode})`
                   : nativeAndroid
@@ -1028,21 +1028,21 @@ export function SettingsPage({
             {updateResult &&
             updateResult.remote.latestVersionCode > 0 &&
             updateResult.remote.downloadUrl ? (
-              <div className="flex flex-col gap-3 rounded-[16px] border border-[#F1E1D0] bg-[#FFF7EC] p-3.5">
+              <div className="flex flex-col gap-3 rounded-[16px] border border-[#EAE2D6] bg-[#FAF7F2] p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="bb-num text-[15px] font-extrabold text-[#2E1F3D]">
+                    <span className="bb-num text-[15px] font-bold text-[#3A3142]">
                       v{updateResult.remote.latestVersionName}
                     </span>
-                    <span className="bb-num inline-flex rounded-full bg-[#FFEEDE] px-2.5 py-0.5 text-[12px] font-bold text-[#44335A]">
+                    <span className="bb-num inline-flex rounded-full bg-[#F3EDE4] px-2.5 py-0.5 text-[12px] font-bold text-[#4E4557]">
                       Mã {updateResult.remote.latestVersionCode}
                     </span>
                   </div>
                   <span
                     className={`inline-flex rounded-full px-2.5 py-0.5 text-[12px] font-bold ${
                       updateResult.hasUpdate
-                        ? 'bg-[#FFE9B3] text-[#8F4300]'
-                        : 'bg-[#D6F2E5] text-[#0D6B4A]'
+                        ? 'bg-[#F5EAD4] text-[#86592A]'
+                        : 'bg-[#E2F0E8] text-[#2F7559]'
                     }`}
                   >
                     {nativeAndroid
@@ -1054,16 +1054,16 @@ export function SettingsPage({
                 </div>
 
                 {updateResult.remote.releaseNotes && (
-                  <p className="whitespace-pre-line break-words text-[13px] leading-relaxed text-[#44335A]">
+                  <p className="whitespace-pre-line break-words text-[13px] leading-relaxed text-[#4E4557]">
                     {updateResult.remote.releaseNotes}
                   </p>
                 )}
 
                 {installingUpdate && downloadProgress && (
                   <div className="flex flex-col gap-1.5">
-                    <div className="flex items-center justify-between text-[12.5px] font-semibold text-[#44335A]">
+                    <div className="flex items-center justify-between text-[12.5px] font-semibold text-[#4E4557]">
                       <span>Đang tải gói cài đặt APK...</span>
-                      <span className="bb-num font-bold text-[#2E1F3D]">
+                      <span className="bb-num font-bold text-[#3A3142]">
                         {downloadProgress.percent >= 0 ? `${downloadProgress.percent}%` : 'Đang tải'}
                       </span>
                     </div>
@@ -1073,10 +1073,10 @@ export function SettingsPage({
                       aria-valuemin={0}
                       aria-valuemax={100}
                       aria-valuenow={downloadProgress.percent >= 0 ? downloadProgress.percent : 0}
-                      className="h-2 w-full overflow-hidden rounded-full bg-[#FFEEDE]"
+                      className="h-2 w-full overflow-hidden rounded-full bg-[#F3EDE4]"
                     >
                       <div
-                        className="h-full rounded-full bg-[#FFC94D] transition-all duration-150"
+                        className="h-full rounded-full bg-[#F1D592] transition-all duration-150"
                         style={{
                           width: `${
                             downloadProgress.percent >= 0
@@ -1116,7 +1116,7 @@ export function SettingsPage({
                 </div>
               </div>
             ) : (
-              <p className="rounded-[14px] border border-[#F1E1D0] bg-[#FFF7EC] px-3.5 py-2.5 text-[13px] font-medium text-[#5C4A6B]">
+              <p className="rounded-[14px] border border-[#EAE2D6] bg-[#FAF7F2] px-3.5 py-2.5 text-[13px] font-medium text-[#6B6175]">
                 {checkingUpdate
                   ? 'Đang kiểm tra thông tin phát hành APK mới...'
                   : 'Chưa có gói phát hành APK mới được cấu hình trên máy chủ.'}
@@ -1126,7 +1126,7 @@ export function SettingsPage({
             {updateError && (
               <p
                 role="alert"
-                className="rounded-[10px] bg-[#FFE1E8] px-3 py-2 text-[13px] font-semibold text-[#B8264A]"
+                className="rounded-[10px] bg-[#F7E6EA] px-3 py-2 text-[13px] font-semibold text-[#A8475B]"
               >
                 {updateError}
               </p>
@@ -1143,17 +1143,17 @@ export function SettingsPage({
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="max-w-[700px]">
-              <h2 className="font-display text-[18px] font-extrabold text-[#2E1F3D]">
+              <h2 className="font-display text-[18px] font-bold text-[#3A3142]">
                 Quản trị Zero-Peek (Lời mời 48h &amp; Tài khoản)
               </h2>
-              <p className="mt-1 text-[13.5px] text-[#5C4A6B]">
+              <p className="mt-1 text-[13.5px] text-[#6B6175]">
                 Ranh giới bảo mật bắt buộc: Quản trị viên chỉ có quyền gửi/thu hồi lời mời email và
                 bật/tắt tài khoản — <strong>không thể xem</strong> giao dịch, số dư, danh mục hay ảnh
                 hóa đơn của bất kỳ thành viên nào khác.
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFE1D8] px-3 py-1 text-[12px] font-bold text-[#C23C26]">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F6E3DC] px-3 py-1 text-[12px] font-bold text-[#B0574C]">
                 <SettingsShieldIcon size={13} />
                 <span>Zero-Peek Enforced</span>
               </span>
@@ -1172,7 +1172,7 @@ export function SettingsPage({
           {adminError && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-[14px] bg-[#FFE1E8] px-3.5 py-3 text-[13.5px] font-semibold text-[#B8264A]"
+              className="flex items-start gap-2 rounded-[14px] bg-[#F7E6EA] px-3.5 py-3 text-[13.5px] font-semibold text-[#A8475B]"
             >
               <AlertIcon size={17} className="mt-0.5 shrink-0" />
               <span>{adminError}</span>
@@ -1209,15 +1209,15 @@ export function SettingsPage({
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             {/* Invites */}
             <div className="flex min-w-0 flex-col gap-2.5">
-              <h3 className="text-[14px] font-bold text-[#44335A]">
+              <h3 className="text-[14px] font-bold text-[#4E4557]">
                 Lời mời đã phát hành ({invites.length})
               </h3>
               {adminLoading && invites.length === 0 ? (
-                <div className="rounded-[14px] bg-[#FFF2E4] px-4 py-5 text-[13.5px] text-[#5C4A6B]">
+                <div className="rounded-[14px] bg-[#F5F0E8] px-4 py-5 text-[13.5px] text-[#6B6175]">
                   Đang tải danh sách lời mời...
                 </div>
               ) : invites.length === 0 ? (
-                <div className="rounded-[14px] bg-[#FFF2E4] px-4 py-5 text-[13.5px] text-[#5C4A6B]">
+                <div className="rounded-[14px] bg-[#F5F0E8] px-4 py-5 text-[13.5px] text-[#6B6175]">
                   Chưa có lời mời nào được phát hành.
                 </div>
               ) : (
@@ -1228,13 +1228,13 @@ export function SettingsPage({
                     return (
                       <div
                         key={inv.id}
-                        className="flex flex-wrap items-center justify-between gap-2.5 rounded-[14px] border border-[#F1E1D0] bg-[#FFF2E4] px-3.5 py-3"
+                        className="flex flex-wrap items-center justify-between gap-2.5 rounded-[14px] border border-[#EAE2D6] bg-[#F5F0E8] px-3.5 py-3"
                       >
                         <div className="min-w-0 flex-1">
-                          <strong className="block truncate text-[14px] font-bold text-[#2E1F3D]">
+                          <strong className="block truncate text-[14px] font-bold text-[#3A3142]">
                             {inv.email}
                           </strong>
-                          <span className="bb-num block text-[12.5px] text-[#5C4A6B]">
+                          <span className="bb-num block text-[12.5px] text-[#6B6175]">
                             {isAccepted
                               ? `Kích hoạt lúc ${formatDateTimeVi(inv.acceptedAt!)}`
                               : `Hết hạn: ${formatDateTimeVi(inv.expiresAt)}`}
@@ -1242,12 +1242,12 @@ export function SettingsPage({
                         </div>
 
                         {isAccepted ? (
-                          <span className="inline-flex rounded-full bg-[#D6F2E5] px-2.5 py-0.5 text-[12px] font-bold text-[#0D6B4A]">
+                          <span className="inline-flex rounded-full bg-[#E2F0E8] px-2.5 py-0.5 text-[12px] font-bold text-[#2F7559]">
                             Đã nhận
                           </span>
                         ) : isExpired ? (
                           <div className="flex items-center gap-2">
-                            <span className="inline-flex rounded-full bg-[#FFE1E8] px-2.5 py-0.5 text-[12px] font-bold text-[#B8264A]">
+                            <span className="inline-flex rounded-full bg-[#F7E6EA] px-2.5 py-0.5 text-[12px] font-bold text-[#A8475B]">
                               Hết hạn
                             </span>
                             <button
@@ -1261,7 +1261,7 @@ export function SettingsPage({
                           </div>
                         ) : (
                           <div className="flex items-center gap-2">
-                            <span className="inline-flex rounded-full bg-[#FFE9B3] px-2.5 py-0.5 text-[12px] font-bold text-[#8F4300]">
+                            <span className="inline-flex rounded-full bg-[#F5EAD4] px-2.5 py-0.5 text-[12px] font-bold text-[#86592A]">
                               Chờ kích hoạt
                             </span>
                             <button
@@ -1283,15 +1283,15 @@ export function SettingsPage({
 
             {/* Users */}
             <div className="flex min-w-0 flex-col gap-2.5">
-              <h3 className="text-[14px] font-bold text-[#44335A]">
+              <h3 className="text-[14px] font-bold text-[#4E4557]">
                 Tài khoản thành viên ({users.length})
               </h3>
               {adminLoading && users.length === 0 ? (
-                <div className="rounded-[14px] bg-[#FFF2E4] px-4 py-5 text-[13.5px] text-[#5C4A6B]">
+                <div className="rounded-[14px] bg-[#F5F0E8] px-4 py-5 text-[13.5px] text-[#6B6175]">
                   Đang tải danh sách tài khoản...
                 </div>
               ) : users.length === 0 ? (
-                <div className="rounded-[14px] bg-[#FFF2E4] px-4 py-5 text-[13.5px] text-[#5C4A6B]">
+                <div className="rounded-[14px] bg-[#F5F0E8] px-4 py-5 text-[13.5px] text-[#6B6175]">
                   Chưa có tài khoản nào.
                 </div>
               ) : (
@@ -1302,33 +1302,33 @@ export function SettingsPage({
                     return (
                       <div
                         key={member.id}
-                        className="flex flex-wrap items-center justify-between gap-2.5 rounded-[14px] border border-[#F1E1D0] bg-[#FFF2E4] px-3.5 py-3"
+                        className="flex flex-wrap items-center justify-between gap-2.5 rounded-[14px] border border-[#EAE2D6] bg-[#F5F0E8] px-3.5 py-3"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <strong className="truncate text-[14px] font-bold text-[#2E1F3D]">
+                            <strong className="truncate text-[14px] font-bold text-[#3A3142]">
                               {member.displayName}
                             </strong>
-                            <span className="inline-flex rounded-full border border-[#E3C9AE] bg-[#FFFFFF] px-2 py-0.5 text-[12px] font-bold text-[#44335A]">
+                            <span className="inline-flex rounded-full border border-[#DDD2C3] bg-[#FFFFFF] px-2 py-0.5 text-[12px] font-bold text-[#4E4557]">
                               {member.role}
                             </span>
                             <span
                               className={`inline-flex rounded-full px-2 py-0.5 text-[12px] font-bold ${
                                 isActive
-                                  ? 'bg-[#D6F2E5] text-[#0D6B4A]'
-                                  : 'bg-[#FFE1E8] text-[#B8264A]'
+                                  ? 'bg-[#E2F0E8] text-[#2F7559]'
+                                  : 'bg-[#F7E6EA] text-[#A8475B]'
                               }`}
                             >
                               {isActive ? 'Hoạt động' : 'Đã khóa'}
                             </span>
                           </div>
-                          <span className="block truncate text-[12.5px] text-[#5C4A6B]">
+                          <span className="block truncate text-[12.5px] text-[#6B6175]">
                             {member.email}
                           </span>
                         </div>
 
                         {isSelf ? (
-                          <span className="text-[12.5px] font-semibold text-[#5C4A6B]">
+                          <span className="text-[12.5px] font-semibold text-[#6B6175]">
                             Tài khoản của bạn
                           </span>
                         ) : (
