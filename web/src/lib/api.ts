@@ -3,6 +3,7 @@ import type {
   AdminInvitesResponse,
   AdminUserResponse,
   AdminUsersResponse,
+  AppVersionResponse,
   AuthResponse,
   CategoriesResponse,
   CategoryResponse,
@@ -276,6 +277,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
 export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
   return request<HealthResponse>('/api/v1/health', { auth: false, signal });
+}
+
+export function getAppVersion(signal?: AbortSignal): Promise<AppVersionResponse> {
+  return request<AppVersionResponse>('/api/v1/app/version', { auth: false, signal });
 }
 
 export function login(email: string, password: string): Promise<AuthResponse> {

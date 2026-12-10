@@ -93,3 +93,27 @@ After saving the tunnel rule, verify external reachability:
 ```bash
 curl -fsS https://billbox.ducanhdev2k.dpdns.org/api/v1/health
 ```
+
+---
+
+## 5. Auto-Deploy on Merge to `main` & Graphify Auto-Refresh
+
+HomeServer can poll `origin/main` every 5 minutes, rebuild the single binary Docker container when new commits land, verify `/api/v1/health` (`status: ok` and `dbConnected: true`), automatically roll back to the previous commit if build or health verification fails, and keep the local knowledge graph updated.
+
+Install once on HomeServer (after merging or pulling `scripts/install-homeserver-autodeploy.sh`):
+
+```bash
+cd /home/ducanh/.openclaw/workspace/projects-github/Bill_Box && git pull --ff-only origin main && bash scripts/install-homeserver-autodeploy.sh
+```
+
+What `scripts/install-homeserver-autodeploy.sh` does:
+1. Installs Graphify git hooks via `scripts/install-graphify-hook.sh` if `graphify` is installed (`python3 -m pip install --user graphifyy`).
+2. Installs a `systemd --user` timer (`billbox-autodeploy.timer`, running every 5 minutes) or an idempotent user `crontab` fallback executing `scripts/homeserver-autodeploy.sh`.
+3. Never installs Android SDK, JDK, or Gradle on HomeServer.
+
+To trigger an immediate deploy check manually on HomeServer:
+
+```bash
+bash /home/ducanh/.openclaw/workspace/projects-github/Bill_Box/scripts/homeserver-autodeploy.sh
+```
+

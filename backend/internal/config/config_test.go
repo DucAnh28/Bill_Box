@@ -98,3 +98,23 @@ func TestLoadRejectsNonPositiveJWTTTLHours(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadAndroidReleaseConfig(t *testing.T) {
+	t.Setenv("DB_SCHEMA", "billbox_test")
+	t.Setenv("ANDROID_LATEST_VERSION_CODE", "10100")
+	t.Setenv("ANDROID_LATEST_VERSION_NAME", "1.1.0")
+	t.Setenv("ANDROID_APK_DOWNLOAD_URL", "https://example.com/billbox.apk")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if cfg.AndroidLatestVersionCode != 10100 || cfg.AndroidLatestVersionName != "1.1.0" || cfg.AndroidGitHubRepo != "DucAnh28/Bill_Box" {
+		t.Fatalf("unexpected android config: %+v", cfg)
+	}
+
+	t.Setenv("ANDROID_LATEST_VERSION_CODE", "-1")
+	if _, err := Load(); err == nil {
+		t.Fatalf("expected error for negative ANDROID_LATEST_VERSION_CODE")
+	}
+}
