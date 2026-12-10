@@ -11,9 +11,11 @@ import {
 } from './lib/api';
 import {
   captureReceiptWithCamera,
+  checkForAppUpdate,
   initMobileApiBaseUrl,
   isNativeAndroid,
   registerShareIntentListener,
+  type AppUpdateCheckResult,
 } from './lib/mobile';
 import { AppShell, type NavTab, type ToastNotice } from './components/AppShell';
 import { PiggyBi } from './components/PiggyBi';
@@ -76,6 +78,7 @@ export default function App() {
   const [pendingLedgerTxId, setPendingLedgerTxId] = useState<string | undefined>(undefined);
   const [incomingReceiptFile, setIncomingReceiptFile] = useState<File | null>(null);
   const [pendingSharedFile, setPendingSharedFile] = useState<File | null>(null);
+  const [appUpdateInfo, setAppUpdateInfo] = useState<AppUpdateCheckResult | null>(null);
   const [notice, setNotice] = useState<ToastNotice | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const userRef = useRef<User | null>(null);
@@ -177,6 +180,27 @@ export default function App() {
 
     return () => controller.abort();
   }, [inviteRoute.isInviteRoute]);
+
+  // Silent startup check for newer Android APK release when running on Capacitor native shell.
+  useEffect(() => {
+    if (!nativeAndroid) return;
+    const controller = new AbortController();
+    void checkForAppUpdate(controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setAppUpdateInfo(result);
+        if (result.hasUpdate) {
+          showNotice(
+            'info',
+            `BillBox đã có bản cập nhật mới v${result.remote.latestVersionName}. Vào Cài đặt để cập nhật 1 chạm.`,
+          );
+        }
+      })
+      .catch(() => {
+        // Ignore offline/transient update probe failures on startup.
+      });
+    return () => controller.abort();
+  }, [nativeAndroid, showNotice]);
 
   const reloadCategories = useCallback(async () => {
     try {
@@ -372,6 +396,8 @@ export default function App() {
           user={user}
           categories={categories}
           health={health}
+          appUpdateInfo={appUpdateInfo}
+          onAppUpdateInfoChange={setAppUpdateInfo}
           onCategoriesChange={reloadCategories}
           onHealthUpdate={setHealth}
           onLogout={handleLogout}

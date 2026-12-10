@@ -15,11 +15,15 @@ import {
   updateCategory,
 } from '../lib/api';
 import {
+  checkForAppUpdate,
   DEFAULT_NATIVE_API_BASE_URL,
   getReminderSettings,
+  installAndroidAppUpdate,
   isNativeAndroid,
   saveDailyReminder,
   USB_DEBUG_API_BASE_URL,
+  type AppUpdateCheckResult,
+  type AppUpdateProgress,
 } from '../lib/mobile';
 import { formatDateTimeVi } from '../lib/format';
 import {
@@ -27,6 +31,7 @@ import {
   BellIcon,
   CheckIcon,
   CloseIcon,
+  DownloadIcon,
   EditIcon,
   LogOutIcon,
   PlusIcon,
@@ -51,6 +56,8 @@ interface SettingsPageProps {
   user: User;
   categories: Category[];
   health: HealthResponse | null;
+  appUpdateInfo?: AppUpdateCheckResult | null;
+  onAppUpdateInfoChange?: (info: AppUpdateCheckResult) => void;
   onCategoriesChange: () => Promise<void>;
   onHealthUpdate: (health: HealthResponse) => void;
   onLogout: () => void;
@@ -61,6 +68,8 @@ export function SettingsPage({
   user,
   categories,
   health,
+  appUpdateInfo = null,
+  onAppUpdateInfoChange,
   onCategoriesChange,
   onHealthUpdate,
   onLogout,
@@ -98,6 +107,13 @@ export function SettingsPage({
   const [savingReminder, setSavingReminder] = useState(false);
   const [reminderError, setReminderError] = useState<string | null>(null);
 
+  // In-app Android APK update state
+  const [updateResult, setUpdateResult] = useState<AppUpdateCheckResult | null>(appUpdateInfo);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<AppUpdateProgress | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+
   // Admin Zero-Peek state (only loaded when user.role === 'admin')
   const isAdmin = user.role === 'admin';
   const [invites, setInvites] = useState<UserInvite[]>([]);
@@ -120,6 +136,89 @@ export function SettingsPage({
       setCheckingHealth(false);
     }
   }, [onHealthUpdate]);
+
+  useEffect(() => {
+    if (appUpdateInfo) {
+      setUpdateResult(appUpdateInfo);
+    }
+  }, [appUpdateInfo]);
+
+  const handleCheckAppUpdate = useCallback(
+    async (options: { silent?: boolean; signal?: AbortSignal } = {}) => {
+      const { silent = false, signal } = options;
+      setCheckingUpdate(true);
+      setUpdateError(null);
+      try {
+        const res = await checkForAppUpdate(signal);
+        if (signal?.aborted) return;
+        setUpdateResult(res);
+        onAppUpdateInfoChange?.(res);
+        if (!silent) {
+          if (res.hasUpdate) {
+            onNotify('info', `Đã tìm thấy bản BillBox Android v${res.remote.latestVersionName}.`);
+          } else if (res.remote.latestVersionCode > 0 && res.remote.downloadUrl) {
+            onNotify(
+              'success',
+              res.nativeAndroid
+                ? `Bạn đang dùng bản mới nhất (v${res.installed?.versionName ?? res.remote.latestVersionName}).`
+                : `Bản APK mới nhất hiện là v${res.remote.latestVersionName}.`,
+            );
+          } else {
+            onNotify('info', 'Hiện chưa có gói phát hành APK mới trên máy chủ.');
+          }
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        const msg =
+          err instanceof ApiError ? err.message : 'Không kiểm tra được bản cập nhật mới lúc này.';
+        if (!silent) {
+          setUpdateError(msg);
+          onNotify('error', msg);
+        }
+      } finally {
+        if (!signal?.aborted) {
+          setCheckingUpdate(false);
+        }
+      }
+    },
+    [onAppUpdateInfoChange, onNotify],
+  );
+
+  useEffect(() => {
+    if (appUpdateInfo !== null) return;
+    const controller = new AbortController();
+    void handleCheckAppUpdate({ silent: true, signal: controller.signal });
+    return () => controller.abort();
+  }, [appUpdateInfo, handleCheckAppUpdate]);
+
+  const handleInstallAndroidUpdate = async () => {
+    const url = updateResult?.remote.downloadUrl?.trim();
+    if (!url || installingUpdate) return;
+    setInstallingUpdate(true);
+    setUpdateError(null);
+    setDownloadProgress({ downloadedBytes: 0, totalBytes: 0, percent: 0 });
+    try {
+      const res = await installAndroidAppUpdate(url, (progress) => {
+        setDownloadProgress(progress);
+      });
+      if (res.status === 'permission_required') {
+        onNotify(
+          'info',
+          'Vui lòng bật "Cho phép cài đặt ứng dụng từ nguồn này" trong Cài đặt Android rồi quay lại bấm cập nhật.',
+        );
+      } else {
+        onNotify('success', 'Đã tải xong bản APK mới và mở trình cài đặt Android.');
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Không thể tải hoặc mở trình cài đặt APK mới.';
+      setUpdateError(msg);
+      onNotify('error', msg);
+    } finally {
+      setInstallingUpdate(false);
+      setDownloadProgress(null);
+    }
+  };
 
   const handleSaveApiBaseUrl = async (rawUrl: string) => {
     const trimmed = rawUrl.trim().replace(/\/+$/, '');
@@ -886,6 +985,152 @@ export function SettingsPage({
                 </p>
               )}
             </form>
+          </section>
+
+          {/* In-App & APK Auto-Update Card */}
+          <section
+            aria-label="Cập nhật ứng dụng"
+            className="bb-card flex min-w-0 flex-col gap-3.5 p-5"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2.5">
+              <div className="min-w-0 flex-1">
+                <h2 className="font-display text-[17.5px] font-extrabold text-[#2E1F3D]">
+                  Cập nhật ứng dụng
+                </h2>
+                <p className="mt-0.5 text-[13.5px] text-[#5C4A6B]">
+                  {nativeAndroid
+                    ? 'Kiểm tra và cài đặt trực tiếp bản APK mới từ máy chủ hoặc GitHub Releases.'
+                    : 'Bản Web luôn tự động cập nhật theo HomeServer; kiểm tra và tải APK Android tại đây.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={checkingUpdate || installingUpdate}
+                onClick={() => void handleCheckAppUpdate({ silent: false })}
+                className="bb-btn-secondary min-h-[38px] shrink-0 px-3.5 py-1.5 text-[13px]"
+              >
+                <RefreshIcon size={14} className={checkingUpdate ? 'animate-spin' : ''} />
+                <span>{checkingUpdate ? 'Đang kiểm tra...' : 'Kiểm tra bản mới'}</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#F1E1D0] bg-[#FFF2E4]/70 px-3.5 py-2.5 text-[13.5px]">
+              <span className="font-semibold text-[#44335A]">Phiên bản hiện tại</span>
+              <span className="bb-num font-bold text-[#2E1F3D]">
+                {nativeAndroid && updateResult?.installed
+                  ? `Android v${updateResult.installed.versionName} (mã ${updateResult.installed.versionCode})`
+                  : nativeAndroid
+                    ? 'Android APK (đang đọc phiên bản...)'
+                    : 'Bản Web (tự đồng bộ máy chủ)'}
+              </span>
+            </div>
+
+            {updateResult &&
+            updateResult.remote.latestVersionCode > 0 &&
+            updateResult.remote.downloadUrl ? (
+              <div className="flex flex-col gap-3 rounded-[16px] border border-[#F1E1D0] bg-[#FFF7EC] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="bb-num text-[15px] font-extrabold text-[#2E1F3D]">
+                      v{updateResult.remote.latestVersionName}
+                    </span>
+                    <span className="bb-num inline-flex rounded-full bg-[#FFEEDE] px-2.5 py-0.5 text-[12px] font-bold text-[#44335A]">
+                      Mã {updateResult.remote.latestVersionCode}
+                    </span>
+                  </div>
+                  <span
+                    className={`inline-flex rounded-full px-2.5 py-0.5 text-[12px] font-bold ${
+                      updateResult.hasUpdate
+                        ? 'bg-[#FFE9B3] text-[#8F4300]'
+                        : 'bg-[#D6F2E5] text-[#0D6B4A]'
+                    }`}
+                  >
+                    {nativeAndroid
+                      ? updateResult.hasUpdate
+                        ? 'Có bản mới'
+                        : 'Đã cập nhật mới nhất'
+                      : 'APK sẵn sàng'}
+                  </span>
+                </div>
+
+                {updateResult.remote.releaseNotes && (
+                  <p className="whitespace-pre-line break-words text-[13px] leading-relaxed text-[#44335A]">
+                    {updateResult.remote.releaseNotes}
+                  </p>
+                )}
+
+                {installingUpdate && downloadProgress && (
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between text-[12.5px] font-semibold text-[#44335A]">
+                      <span>Đang tải gói cài đặt APK...</span>
+                      <span className="bb-num font-bold text-[#2E1F3D]">
+                        {downloadProgress.percent >= 0 ? `${downloadProgress.percent}%` : 'Đang tải'}
+                      </span>
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-label="Tiến trình tải bản cập nhật APK"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={downloadProgress.percent >= 0 ? downloadProgress.percent : 0}
+                      className="h-2 w-full overflow-hidden rounded-full bg-[#FFEEDE]"
+                    >
+                      <div
+                        className="h-full rounded-full bg-[#FFC94D] transition-all duration-150"
+                        style={{
+                          width: `${
+                            downloadProgress.percent >= 0
+                              ? Math.min(100, Math.max(8, downloadProgress.percent))
+                              : 50
+                          }%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {nativeAndroid && updateResult.hasUpdate ? (
+                    <button
+                      type="button"
+                      disabled={installingUpdate || checkingUpdate}
+                      onClick={() => void handleInstallAndroidUpdate()}
+                      className="bb-btn-primary min-h-[42px] px-4 py-2 text-[14px]"
+                    >
+                      <DownloadIcon size={16} />
+                      <span>
+                        {installingUpdate ? 'Đang tải & mở cài đặt...' : 'Tải & Cài đặt bản mới'}
+                      </span>
+                    </button>
+                  ) : (
+                    <a
+                      href={updateResult.remote.downloadUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="bb-btn-secondary min-h-[40px] px-4 py-2 text-[13.5px]"
+                    >
+                      <DownloadIcon size={15} />
+                      <span>Tải file APK mới nhất</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <p className="rounded-[14px] border border-[#F1E1D0] bg-[#FFF7EC] px-3.5 py-2.5 text-[13px] font-medium text-[#5C4A6B]">
+                {checkingUpdate
+                  ? 'Đang kiểm tra thông tin phát hành APK mới...'
+                  : 'Chưa có gói phát hành APK mới được cấu hình trên máy chủ.'}
+              </p>
+            )}
+
+            {updateError && (
+              <p
+                role="alert"
+                className="rounded-[10px] bg-[#FFE1E8] px-3 py-2 text-[13px] font-semibold text-[#B8264A]"
+              >
+                {updateError}
+              </p>
+            )}
           </section>
         </div>
       </div>
