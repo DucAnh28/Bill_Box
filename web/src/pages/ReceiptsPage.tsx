@@ -8,12 +8,20 @@ import {
   type DragEvent,
   type FormEvent,
 } from 'react';
-import type { Category, ReceiptJob, ReceiptJobStatus, Transaction, TransactionType } from '../types/api';
+import type {
+  Category,
+  CounterpartyRule,
+  ReceiptJob,
+  ReceiptJobStatus,
+  Transaction,
+  TransactionType,
+} from '../types/api';
 import {
   ApiError,
   deleteTransaction,
   listReceiptJobs,
   listTransactions,
+  lookupCounterpartyRule,
   retryReceiptJob,
   updateTransaction,
   uploadReceipt,
@@ -119,9 +127,18 @@ export function ReceiptsPage({
   const [counterpartyAccount, setCounterpartyAccount] = useState<string>('');
   const [occurredAtLocal, setOccurredAtLocal] = useState<string>('');
   const [note, setNote] = useState<string>('');
+  const [lookedUpRule, setLookedUpRule] = useState<CounterpartyRule | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
   const [confirmingDelete, setConfirmingDelete] = useState<boolean>(false);
+
+  const categoryRef = useRef(categoryId);
+  categoryRef.current = categoryId;
+  const merchantRef = useRef(merchant);
+  merchantRef.current = merchant;
+  const categoryManualRef = useRef(false);
+  const merchantManualRef = useRef(false);
+  const bankManualRef = useRef(false);
 
   const loadDrafts = useCallback(
     async (signal?: AbortSignal) => {
@@ -385,9 +402,69 @@ export function ReceiptsPage({
     setCounterpartyAccount(activeDraft.counterpartyAccount ?? '');
     setOccurredAtLocal(toVietnamDateTimeLocalValue(activeDraft.occurredAt));
     setNote(activeDraft.note);
+    setLookedUpRule(null);
+    categoryManualRef.current = false;
+    merchantManualRef.current = false;
+    bankManualRef.current = false;
     setFormError(null);
     setConfirmingDelete(false);
   }, [activeDraft]);
+
+  // Lookup counterparty rule when editing or filling STK in the draft review form.
+  useEffect(() => {
+    if (!activeDraft) {
+      setLookedUpRule(null);
+      return;
+    }
+    const cleanAccount = counterpartyAccount.replace(/[\s._-]/g, '');
+    if (cleanAccount.length < 4) {
+      setLookedUpRule(null);
+      return;
+    }
+    const sameInitialAccount =
+      cleanAccount === (activeDraft.counterpartyAccount ?? '').replace(/[\s._-]/g, '');
+    if (sameInitialAccount && activeDraft.suggestionSource === 'account_memory') {
+      setLookedUpRule(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void lookupCounterpartyRule(
+        {
+          type: txType,
+          bank: counterpartyBank.trim(),
+          account: cleanAccount,
+        },
+        controller.signal,
+      )
+        .then((resp) => {
+          if (controller.signal.aborted) return;
+          const rule = resp.rule;
+          setLookedUpRule(rule);
+          if (!rule) return;
+          if (!categoryManualRef.current && !categoryRef.current && rule.categoryId) {
+            setCategoryId(rule.categoryId);
+          }
+          if (!merchantManualRef.current && !merchantRef.current.trim() && rule.preferredMerchant) {
+            setMerchant(rule.preferredMerchant);
+          }
+          if (!bankManualRef.current && !counterpartyBank.trim() && rule.counterpartyBank) {
+            setCounterpartyBank(rule.counterpartyBank);
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setLookedUpRule(null);
+          }
+        });
+    }, 280);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeDraft, txType, counterpartyBank, counterpartyAccount]);
 
   const categoryById = useMemo(() => {
     const map = new Map<string, Category>();
@@ -443,6 +520,9 @@ export function ReceiptsPage({
       setDrafts(remaining);
       setSelectedId(remaining[0]?.id ?? '');
       onDraftCountSync(remaining.length);
+      if (counterpartyAccount.replace(/[\s._-]/g, '').length >= 4 && remaining.length > 0) {
+        void loadDrafts();
+      }
       onNotify(
         'success',
         `Đã xác nhận giao dịch ${formatVnd(parsedAmount)} vào sổ chính thức.`,
@@ -1013,7 +1093,10 @@ export function ReceiptsPage({
                     <select
                       className="bb-input"
                       value={categoryId}
-                      onChange={(e) => setCategoryId(e.target.value)}
+                      onChange={(e) => {
+                        categoryManualRef.current = true;
+                        setCategoryId(e.target.value);
+                      }}
                       disabled={saving}
                     >
                       <option value="">Chưa phân loại</option>
@@ -1035,7 +1118,10 @@ export function ReceiptsPage({
                       type="text"
                       className="bb-input"
                       value={merchant}
-                      onChange={(e) => setMerchant(e.target.value)}
+                      onChange={(e) => {
+                        merchantManualRef.current = true;
+                        setMerchant(e.target.value);
+                      }}
                       placeholder="Ví dụ: Highlands Coffee, Cơm tấm..."
                       maxLength={160}
                       disabled={saving}
@@ -1064,7 +1150,10 @@ export function ReceiptsPage({
                       type="text"
                       className="bb-input"
                       value={counterpartyBank}
-                      onChange={(e) => setCounterpartyBank(e.target.value)}
+                      onChange={(e) => {
+                        bankManualRef.current = true;
+                        setCounterpartyBank(e.target.value);
+                      }}
                       placeholder="Ví dụ: TCB, VCB, MB, BIDV..."
                       maxLength={32}
                       disabled={saving}
@@ -1089,9 +1178,48 @@ export function ReceiptsPage({
 
                 {counterpartyAccount.trim().length >= 4 && (
                   <p className="-mt-2 text-[12.5px] text-[#5C4A6B]">
-                    Khi xác nhận hoặc sửa lại, BillBox sẽ tự nhớ danh mục &amp; tên đối tác gần nhất cho số tài khoản này.
+                    Khi xác nhận hoặc sửa lại, BillBox sẽ tự nhớ danh mục &amp; tên đối tác gần nhất và đồng bộ cho các phiếu nháp cùng STK.
                   </p>
                 )}
+
+                {lookedUpRule &&
+                  ((lookedUpRule.categoryId && categoryId !== lookedUpRule.categoryId) ||
+                    (lookedUpRule.preferredMerchant &&
+                      merchant.trim() !== lookedUpRule.preferredMerchant)) && (
+                    <div
+                      role="status"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#A9E0C8] bg-[#D6F2E5]/70 px-3.5 py-2 text-[13px] font-semibold text-[#0D6B4A]"
+                    >
+                      <span className="min-w-0 flex-1">
+                        Đã có gợi ý cho STK này:{' '}
+                        <strong className="font-bold text-[#2E1F3D]">
+                          {lookedUpRule.preferredMerchant || 'Chưa đặt tên'}
+                        </strong>{' '}
+                        ·{' '}
+                        <strong className="font-bold text-[#2E1F3D]">
+                          {(lookedUpRule.categoryId &&
+                            categoryById.get(lookedUpRule.categoryId)?.name) ||
+                            'Chưa phân loại'}
+                        </strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (lookedUpRule.categoryId) setCategoryId(lookedUpRule.categoryId);
+                          if (lookedUpRule.preferredMerchant) {
+                            setMerchant(lookedUpRule.preferredMerchant);
+                          }
+                          if (!counterpartyBank.trim() && lookedUpRule.counterpartyBank) {
+                            setCounterpartyBank(lookedUpRule.counterpartyBank);
+                          }
+                        }}
+                        className="bb-btn-secondary min-h-[34px] shrink-0 px-3 py-1 text-[12.5px]"
+                      >
+                        <CheckIcon size={14} />
+                        <span>Áp dụng gợi ý STK</span>
+                      </button>
+                    </div>
+                  )}
 
                 <label className="flex flex-col gap-1.5">
                   <span className="text-[13.5px] font-semibold text-[#44335A]">Ghi chú</span>

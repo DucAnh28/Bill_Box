@@ -118,6 +118,7 @@ type Repository interface {
 	DeleteTransaction(ctx context.Context, userID domain.UserID, txID uuid.UUID) error
 	UpsertCounterpartyRule(ctx context.Context, userID domain.UserID, rule domain.CounterpartyRule) error
 	FindCounterpartyRule(ctx context.Context, userID domain.UserID, txType domain.TransactionType, bank, account string) (domain.CounterpartyRule, bool, error)
+	SyncDraftsForCounterpartyRule(ctx context.Context, userID domain.UserID, rule domain.CounterpartyRule) (int64, error)
 
 	SumConfirmedByMonth(ctx context.Context, userID domain.UserID, startUTC, endUTC time.Time) ([]MonthlyBucketTotal, error)
 	SummarizeDrafts(ctx context.Context, userID domain.UserID) (DraftAggregate, error)
@@ -500,13 +501,18 @@ func (s *Service) learnCounterpartyRule(ctx context.Context, userID domain.UserI
 	if tx.CategoryID == nil && preferred == "" {
 		return nil
 	}
-	return s.repo.UpsertCounterpartyRule(ctx, userID, domain.CounterpartyRule{
+	rule := domain.CounterpartyRule{
 		Type:                tx.Type,
 		CounterpartyBank:    domain.NormalizeCounterpartyBank(tx.CounterpartyBank),
 		CounterpartyAccount: account,
 		CategoryID:          tx.CategoryID,
 		PreferredMerchant:   preferred,
-	})
+	}
+	if err := s.repo.UpsertCounterpartyRule(ctx, userID, rule); err != nil {
+		return err
+	}
+	_, err := s.repo.SyncDraftsForCounterpartyRule(ctx, userID, rule)
+	return err
 }
 
 func (s *Service) DeleteTransaction(ctx context.Context, userID domain.UserID, txID uuid.UUID) error {

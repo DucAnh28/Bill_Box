@@ -321,6 +321,40 @@ func (r *memoryLedgerRepo) FindCounterpartyRule(
 	return matches[0], true, nil
 }
 
+func (r *memoryLedgerRepo) SyncDraftsForCounterpartyRule(
+	_ context.Context,
+	userID domain.UserID,
+	rule domain.CounterpartyRule,
+) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var updated int64
+	now := time.Now().UTC()
+	for id, tx := range r.transactions {
+		if tx.UserID != userID ||
+			tx.Status != domain.TransactionStatusDraftAI ||
+			tx.Type != rule.Type ||
+			tx.CounterpartyAccount != rule.CounterpartyAccount {
+			continue
+		}
+		if rule.CounterpartyBank != "" && tx.CounterpartyBank != "" && tx.CounterpartyBank != rule.CounterpartyBank {
+			continue
+		}
+		tx.CategoryID = rule.CategoryID
+		if rule.PreferredMerchant != "" {
+			tx.MerchantOrCounterparty = rule.PreferredMerchant
+		}
+		if tx.CounterpartyBank == "" && rule.CounterpartyBank != "" {
+			tx.CounterpartyBank = rule.CounterpartyBank
+		}
+		tx.SuggestionSource = domain.SuggestionSourceAccountMemory
+		tx.UpdatedAt = now
+		r.transactions[id] = tx
+		updated++
+	}
+	return updated, nil
+}
+
 func (r *memoryLedgerRepo) DeleteTransaction(_ context.Context, userID domain.UserID, txID uuid.UUID) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -760,7 +794,35 @@ func TestCounterpartyRuleHTTPFlowAndZeroPeek(t *testing.T) {
 		t.Fatalf("expected account search match, got %+v", searchResp.Transactions)
 	}
 
-	// Edit confirmed tx -> latest edit overrides learned rule.
+	// Create a sibling pending draft_ai for User A and one for User B sharing the same account number.
+	recDraftA2 := doJSONRequest(t, router, http.MethodPost, "/api/v1/transactions", userAToken, map[string]any{
+		"type":                   "expense",
+		"amountVnd":              3600000,
+		"merchantOrCounterparty": "NGUYEN VAN A",
+		"counterpartyAccount":    "19036868123456",
+		"occurredAt":             "2026-12-10T11:00:00+07:00",
+		"status":                 "draft_ai",
+	})
+	if recDraftA2.Code != http.StatusCreated {
+		t.Fatalf("POST sibling draft A failed: %d", recDraftA2.Code)
+	}
+	var siblingRespA transactionsResponse
+	_ = json.NewDecoder(recDraftA2.Body).Decode(&siblingRespA)
+	_ = siblingRespA
+	recDraftB2 := doJSONRequest(t, router, http.MethodPost, "/api/v1/transactions", userBToken, map[string]any{
+		"type":                   "expense",
+		"amountVnd":              3600000,
+		"merchantOrCounterparty": "NGUYEN VAN A",
+		"counterpartyBank":       "TCB",
+		"counterpartyAccount":    "19036868123456",
+		"occurredAt":             "2026-12-10T11:05:00+07:00",
+		"status":                 "draft_ai",
+	})
+	if recDraftB2.Code != http.StatusCreated {
+		t.Fatalf("POST sibling draft B failed: %d", recDraftB2.Code)
+	}
+
+	// Edit confirmed tx -> latest edit overrides learned rule AND auto-syncs User A's sibling draft_ai.
 	rec = doJSONRequest(t, router, http.MethodPatch, "/api/v1/transactions/"+created.Transaction.ID.String(), userAToken, map[string]any{
 		"categoryId":             shopCat.ID.String(),
 		"merchantOrCounterparty": "Tiền cọc nội thất",
@@ -772,6 +834,23 @@ func TestCounterpartyRuleHTTPFlowAndZeroPeek(t *testing.T) {
 	_ = json.NewDecoder(rec.Body).Decode(&lookupResp)
 	if lookupResp.Rule == nil || lookupResp.Rule.CategoryID == nil || *lookupResp.Rule.CategoryID != shopCat.ID || lookupResp.Rule.PreferredMerchant != "Tiền cọc nội thất" {
 		t.Fatalf("expected latest edit to win on lookup, got %+v", lookupResp.Rule)
+	}
+	rec = doJSONRequest(t, router, http.MethodGet, "/api/v1/transactions?status=draft_ai", userAToken, nil)
+	var syncedDraftsA transactionsResponse
+	_ = json.NewDecoder(rec.Body).Decode(&syncedDraftsA)
+	if len(syncedDraftsA.Transactions) != 1 ||
+		syncedDraftsA.Transactions[0].CategoryID == nil ||
+		*syncedDraftsA.Transactions[0].CategoryID != shopCat.ID ||
+		syncedDraftsA.Transactions[0].MerchantOrCounterparty != "Tiền cọc nội thất" ||
+		syncedDraftsA.Transactions[0].CounterpartyBank != "TCB" ||
+		syncedDraftsA.Transactions[0].SuggestionSource != domain.SuggestionSourceAccountMemory {
+		t.Fatalf("expected sibling draft_ai synced for User A, got %+v", syncedDraftsA.Transactions)
+	}
+	rec = doJSONRequest(t, router, http.MethodGet, "/api/v1/transactions?status=draft_ai", userBToken, nil)
+	var draftsB transactionsResponse
+	_ = json.NewDecoder(rec.Body).Decode(&draftsB)
+	if len(draftsB.Transactions) != 1 || draftsB.Transactions[0].MerchantOrCounterparty != "NGUYEN VAN A" || draftsB.Transactions[0].CategoryID != nil {
+		t.Fatalf("User B draft_ai should remain completely isolated, got %+v", draftsB.Transactions)
 	}
 
 	// Zero-Peek cross-tenant checks for User B and Admin.
@@ -795,8 +874,12 @@ func TestCounterpartyRuleHTTPFlowAndZeroPeek(t *testing.T) {
 		rec = doJSONRequest(t, router, http.MethodGet, "/api/v1/transactions?q=19036868123456", actor.token, nil)
 		var actorSearch transactionsResponse
 		_ = json.NewDecoder(rec.Body).Decode(&actorSearch)
-		if len(actorSearch.Transactions) != 0 {
-			t.Fatalf("%s account search leaked User A tx: %+v", actor.name, actorSearch.Transactions)
+		wantLen := 0
+		if actor.name == "userB" {
+			wantLen = 1 // User B's own un-synced draft_ai only
+		}
+		if len(actorSearch.Transactions) != wantLen {
+			t.Fatalf("%s account search leaked User A tx: want=%d got=%d (%+v)", actor.name, wantLen, len(actorSearch.Transactions), actorSearch.Transactions)
 		}
 	}
 }
