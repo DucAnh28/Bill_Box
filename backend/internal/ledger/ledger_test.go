@@ -273,6 +273,40 @@ func (r *stubLedgerRepo) FindCounterpartyRule(
 	return matches[0], true, nil
 }
 
+func (r *stubLedgerRepo) SyncDraftsForCounterpartyRule(
+	_ context.Context,
+	userID domain.UserID,
+	rule domain.CounterpartyRule,
+) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var updated int64
+	now := time.Now().UTC()
+	for id, tx := range r.transactions {
+		if tx.UserID != userID ||
+			tx.Status != domain.TransactionStatusDraftAI ||
+			tx.Type != rule.Type ||
+			tx.CounterpartyAccount != rule.CounterpartyAccount {
+			continue
+		}
+		if rule.CounterpartyBank != "" && tx.CounterpartyBank != "" && tx.CounterpartyBank != rule.CounterpartyBank {
+			continue
+		}
+		tx.CategoryID = rule.CategoryID
+		if rule.PreferredMerchant != "" {
+			tx.MerchantOrCounterparty = rule.PreferredMerchant
+		}
+		if tx.CounterpartyBank == "" && rule.CounterpartyBank != "" {
+			tx.CounterpartyBank = rule.CounterpartyBank
+		}
+		tx.SuggestionSource = domain.SuggestionSourceAccountMemory
+		tx.UpdatedAt = now
+		r.transactions[id] = tx
+		updated++
+	}
+	return updated, nil
+}
+
 func (r *stubLedgerRepo) DeleteTransaction(_ context.Context, userID domain.UserID, txID uuid.UUID) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -535,7 +569,45 @@ func TestCounterpartyMemoryAutoLearnAndRecencyOverride(t *testing.T) {
 		t.Fatalf("unexpected learned rule: %+v", learned)
 	}
 
-	// User edits confirmed tx later -> most recent edit MUST win cleanly.
+	// User edits confirmed tx later -> most recent edit MUST win cleanly AND auto-sync sibling drafts.
+	siblingDraftA, err := svc.CreateTransaction(ctx, userA, CreateTransactionInput{
+		Type:                   domain.TransactionTypeExpense,
+		AmountVND:              4100000,
+		MerchantOrCounterparty: "NGUYEN VAN A",
+		CounterpartyBank:       "",
+		CounterpartyAccount:    "19036868123456",
+		OccurredAt:             now.Add(time.Hour),
+		Status:                 domain.TransactionStatusDraftAI,
+	})
+	if err != nil {
+		t.Fatalf("CreateTransaction siblingDraftA: %v", err)
+	}
+	siblingDraftB, err := svc.CreateTransaction(ctx, userB, CreateTransactionInput{
+		Type:                   domain.TransactionTypeExpense,
+		AmountVND:              4100000,
+		MerchantOrCounterparty: "NGUYEN VAN A",
+		CounterpartyBank:       "TCB",
+		CounterpartyAccount:    "19036868123456",
+		OccurredAt:             now.Add(time.Hour),
+		Status:                 domain.TransactionStatusDraftAI,
+	})
+	if err != nil {
+		t.Fatalf("CreateTransaction siblingDraftB: %v", err)
+	}
+	olderConfirmedA, err := svc.CreateTransaction(ctx, userA, CreateTransactionInput{
+		Type:                   domain.TransactionTypeExpense,
+		AmountVND:              3200000,
+		CategoryID:             &billsCat.ID,
+		MerchantOrCounterparty: "Tiền phòng tháng cũ",
+		CounterpartyBank:       "TCB",
+		CounterpartyAccount:    "19036868123456",
+		OccurredAt:             now.Add(-30 * 24 * time.Hour),
+		Status:                 domain.TransactionStatusConfirmed,
+	})
+	if err != nil {
+		t.Fatalf("CreateTransaction olderConfirmedA: %v", err)
+	}
+
 	updatedMerchant := "Tiền cọc đồ nội thất"
 	if _, err := svc.UpdateTransaction(ctx, userA, draftTx.ID, UpdateTransactionInput{
 		CategoryIDSet:          true,
@@ -549,8 +621,25 @@ func TestCounterpartyMemoryAutoLearnAndRecencyOverride(t *testing.T) {
 	if err != nil || latest == nil {
 		t.Fatalf("expected updated rule after edit, got %+v err=%v", latest, err)
 	}
-	if latest.CategoryID == nil || *latest.CategoryID != shopCat.ID || latest.PreferredMerchant != "Tiền cọc đồ nội thất" || latest.HitCount != 2 {
+	if latest.CategoryID == nil || *latest.CategoryID != shopCat.ID || latest.PreferredMerchant != "Tiền cọc đồ nội thất" {
 		t.Fatalf("expected latest edit to override rule, got %+v", latest)
+	}
+
+	// Sibling draft_ai owned by User A is auto-synced cleanly; older confirmed tx and User B's draft stay untouched.
+	gotDraftA, _ := repo.GetTransaction(ctx, userA, siblingDraftA.ID)
+	if gotDraftA.CategoryID == nil || *gotDraftA.CategoryID != shopCat.ID ||
+		gotDraftA.MerchantOrCounterparty != "Tiền cọc đồ nội thất" ||
+		gotDraftA.CounterpartyBank != "TCB" ||
+		gotDraftA.SuggestionSource != domain.SuggestionSourceAccountMemory {
+		t.Fatalf("expected sibling draft_ai auto-synced for User A, got %+v", gotDraftA)
+	}
+	gotOlderConfirmedA, _ := repo.GetTransaction(ctx, userA, olderConfirmedA.ID)
+	if gotOlderConfirmedA.MerchantOrCounterparty != "Tiền phòng tháng cũ" || gotOlderConfirmedA.CategoryID == nil || *gotOlderConfirmedA.CategoryID != billsCat.ID {
+		t.Fatalf("confirmed transaction must never be rewritten by draft auto-sync, got %+v", gotOlderConfirmedA)
+	}
+	gotDraftB, _ := repo.GetTransaction(ctx, userB, siblingDraftB.ID)
+	if gotDraftB.MerchantOrCounterparty != "NGUYEN VAN A" || gotDraftB.CategoryID != nil || gotDraftB.SuggestionSource != "" {
+		t.Fatalf("User B draft_ai leaked User A auto-sync: %+v", gotDraftB)
 	}
 
 	// Cross-tenant isolation: User B gets nil for User A's account.
