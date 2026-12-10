@@ -1,0 +1,76 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestValidateSchemaName(t *testing.T) {
+	validCases := []string{
+		"billbox_test",
+		"billbox_prod",
+		"_internal_01",
+		"a",
+		strings.Repeat("a", 63),
+	}
+	for _, tc := range validCases {
+		if err := ValidateSchemaName(tc); err != nil {
+			t.Errorf("ValidateSchemaName(%q) returned unexpected error: %v", tc, err)
+		}
+	}
+
+	invalidCases := []struct {
+		name   string
+		schema string
+	}{
+		{name: "empty string", schema: ""},
+		{name: "sql injection semicolon", schema: "public; DROP SCHEMA billbox_prod; --"},
+		{name: "uppercase letters", schema: "BillBox_Test"},
+		{name: "hyphens", schema: "billbox-test"},
+		{name: "leading digit", schema: "1billbox"},
+		{name: "spaces", schema: "billbox test"},
+		{name: "dot qualified", schema: "public.billbox"},
+		{name: "quotes", schema: `"billbox"`},
+		{name: "exceeds 63 chars", schema: strings.Repeat("a", 64)},
+	}
+
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := ValidateSchemaName(tc.schema); err == nil {
+				t.Errorf("ValidateSchemaName(%q) expected error, got nil", tc.schema)
+			}
+		})
+	}
+}
+
+func TestLoadDefaultsAndSimpleProtocolDetection(t *testing.T) {
+	t.Setenv("PORT", "")
+	t.Setenv("DB_SCHEMA", "")
+	t.Setenv("DB_SIMPLE_PROTOCOL", "")
+	t.Setenv("DATABASE_URL", "postgresql://user:pass@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres")
+	t.Setenv("HOT_RETENTION_DAYS", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if cfg.Port != "8095" {
+		t.Errorf("expected default Port 8095, got %q", cfg.Port)
+	}
+	if cfg.DBSchema != "billbox_test" {
+		t.Errorf("expected default DBSchema billbox_test, got %q", cfg.DBSchema)
+	}
+	if cfg.HotRetentionDays != 90 {
+		t.Errorf("expected default HotRetentionDays 90, got %d", cfg.HotRetentionDays)
+	}
+	if !cfg.ShouldUseSimpleProtocol() {
+		t.Errorf("expected ShouldUseSimpleProtocol() to be true for :6543 Supabase pooler URL")
+	}
+}
+
+func TestLoadRejectsInvalidSchema(t *testing.T) {
+	t.Setenv("DB_SCHEMA", "public; DROP TABLE users")
+	if _, err := Load(); err == nil {
+		t.Fatalf("expected Load() to fail on invalid DB_SCHEMA")
+	}
+}

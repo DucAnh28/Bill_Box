@@ -1,0 +1,42 @@
+# Environment secrets (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
+# Local runtime uploads & data
+data/
+
+# Compiled Go binaries & test outputs
+backend/billbox
+backend/billbox.exe
+*.exe
+*.out
+*.test
+
+# Frontend dependencies & build outputs
+web/node_modules/
+web/dist/
+web/.vite/
+
+# Android / Capacitor build artifacts
+web/android/app/build/
+web/android/.gradle/
+*.apk
+*.aab
+
+# Embedded SPA build output copied into Go (keep embed.go & placeholder.html tracked)
+backend/webdist/*
+!backend/webdist/embed.go
+!backend/webdist/placeholder.html
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+/.openidea/
+
+# graphify knowledge-graph output (rebuilt by git hook; never commit)
+graphify-out/

@@ -1,0 +1,90 @@
+export type Role = 'admin' | 'member';
+
+export type UserStatus = 'active' | 'disabled';
+
+export type TransactionType = 'income' | 'expense';
+
+export type TransactionStatus = 'draft_ai' | 'confirmed';
+
+export type ReceiptJobStatus = 'pending' | 'processing' | 'succeeded' | 'failed';
+
+export type AttachmentStorageState = 'hot_local' | 'synced' | 'cold_drive_only';
+
+export interface HealthResponse {
+  status: 'ok';
+  app: string;
+  dbSchema: string;
+  dbConnected: boolean;
+}
+
+export interface User {
+  id: string;
+  email: string;
+  displayName: string;
+  role: Role;
+  status: UserStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Category {
+  id: string;
+  userId: string;
+  name: string;
+  type: TransactionType;
+  icon: string;
+  color: string;
+  isDefault: boolean;
+  createdAt: string;
+}
+
+export interface Attachment {
+  id: string;
+  userId: string;
+  storageState: AttachmentStorageState;
+  driveFileId?: string;
+  mimeType: string;
+  byteSize: number;
+  sha256?: string;
+  createdAt: string;
+  syncedAt?: string;
+  purgedLocalAt?: string;
+}
+
+export interface Transaction {
+  id: string;
+  userId: string;
+  categoryId?: string;
+  type: TransactionType;
+  status: TransactionStatus;
+  /** Strictly positive integer Vietnamese Dong (VND). */
+  amountVnd: number;
+  merchantOrCounterparty: string;
+  note: string;
+  occurredAt: string;
+  attachmentId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReceiptJob {
+  id: string;
+  userId: string;
+  attachmentId: string;
+  transactionId?: string;
+  status: ReceiptJobStatus;
+  errorMessage?: string;
+  attempts: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReceiptExtractionResult {
+  type: TransactionType;
+  amount_vnd: number;
+  category_hint: string;
+  merchant_or_counterparty: string;
+  occurred_at: string;
+  note: string;
+  confidence: number;
+}
