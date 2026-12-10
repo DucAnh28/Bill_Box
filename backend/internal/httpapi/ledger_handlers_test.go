@@ -22,12 +22,14 @@ type memoryLedgerRepo struct {
 	mu           sync.Mutex
 	categories   map[uuid.UUID]domain.Category
 	transactions map[uuid.UUID]domain.Transaction
+	rules        []domain.CounterpartyRule
 }
 
 func newMemoryLedgerRepo() *memoryLedgerRepo {
 	return &memoryLedgerRepo{
 		categories:   make(map[uuid.UUID]domain.Category),
 		transactions: make(map[uuid.UUID]domain.Transaction),
+		rules:        make([]domain.CounterpartyRule, 0),
 	}
 }
 
@@ -151,7 +153,10 @@ func (r *memoryLedgerRepo) ListTransactions(_ context.Context, userID domain.Use
 		}
 		if filter.Query != "" {
 			q := strings.ToLower(filter.Query)
-			if !strings.Contains(strings.ToLower(tx.MerchantOrCounterparty), q) && !strings.Contains(strings.ToLower(tx.Note), q) {
+			if !strings.Contains(strings.ToLower(tx.MerchantOrCounterparty), q) &&
+				!strings.Contains(strings.ToLower(tx.Note), q) &&
+				!strings.Contains(strings.ToLower(tx.CounterpartyBank), q) &&
+				!strings.Contains(strings.ToLower(tx.CounterpartyAccount), q) {
 				continue
 			}
 		}
@@ -201,6 +206,8 @@ func (r *memoryLedgerRepo) CreateTransaction(_ context.Context, userID domain.Us
 		Status:                 input.Status,
 		AmountVND:              input.AmountVND,
 		MerchantOrCounterparty: input.MerchantOrCounterparty,
+		CounterpartyBank:       input.CounterpartyBank,
+		CounterpartyAccount:    input.CounterpartyAccount,
 		Note:                   input.Note,
 		OccurredAt:             input.OccurredAt,
 		CreatedAt:              now,
@@ -229,6 +236,12 @@ func (r *memoryLedgerRepo) UpdateTransaction(_ context.Context, userID domain.Us
 	if input.MerchantOrCounterparty != nil {
 		tx.MerchantOrCounterparty = *input.MerchantOrCounterparty
 	}
+	if input.CounterpartyBank != nil {
+		tx.CounterpartyBank = *input.CounterpartyBank
+	}
+	if input.CounterpartyAccount != nil {
+		tx.CounterpartyAccount = *input.CounterpartyAccount
+	}
 	if input.Note != nil {
 		tx.Note = *input.Note
 	}
@@ -241,6 +254,71 @@ func (r *memoryLedgerRepo) UpdateTransaction(_ context.Context, userID domain.Us
 	tx.UpdatedAt = time.Now().UTC()
 	r.transactions[txID] = tx
 	return tx, nil
+}
+
+func (r *memoryLedgerRepo) UpsertCounterpartyRule(_ context.Context, userID domain.UserID, rule domain.CounterpartyRule) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now().UTC()
+	for i, existing := range r.rules {
+		if existing.UserID == userID &&
+			existing.Type == rule.Type &&
+			existing.CounterpartyBank == rule.CounterpartyBank &&
+			existing.CounterpartyAccount == rule.CounterpartyAccount {
+			existing.CategoryID = rule.CategoryID
+			existing.PreferredMerchant = rule.PreferredMerchant
+			existing.HitCount++
+			if !now.After(existing.LastUsedAt) {
+				now = existing.LastUsedAt.Add(time.Millisecond)
+			}
+			existing.LastUsedAt = now
+			existing.UpdatedAt = now
+			r.rules[i] = existing
+			return nil
+		}
+	}
+	for _, existing := range r.rules {
+		if !now.After(existing.LastUsedAt) {
+			now = existing.LastUsedAt.Add(time.Millisecond)
+		}
+	}
+	rule.ID = uuid.New()
+	rule.UserID = userID
+	rule.HitCount = 1
+	rule.LastUsedAt = now
+	rule.CreatedAt = now
+	rule.UpdatedAt = now
+	r.rules = append(r.rules, rule)
+	return nil
+}
+
+func (r *memoryLedgerRepo) FindCounterpartyRule(
+	_ context.Context,
+	userID domain.UserID,
+	txType domain.TransactionType,
+	bank, account string,
+) (domain.CounterpartyRule, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var matches []domain.CounterpartyRule
+	for _, rule := range r.rules {
+		if rule.UserID != userID || rule.Type != txType || rule.CounterpartyAccount != account {
+			continue
+		}
+		if bank == "" || rule.CounterpartyBank == "" || rule.CounterpartyBank == bank {
+			matches = append(matches, rule)
+		}
+	}
+	if len(matches) == 0 {
+		return domain.CounterpartyRule{}, false, nil
+	}
+	sort.Slice(matches, func(i, j int) bool {
+		if !matches[i].LastUsedAt.Equal(matches[j].LastUsedAt) {
+			return matches[i].LastUsedAt.After(matches[j].LastUsedAt)
+		}
+		return (matches[i].CounterpartyBank == bank) && (matches[j].CounterpartyBank != bank)
+	})
+	return matches[0], true, nil
 }
 
 func (r *memoryLedgerRepo) DeleteTransaction(_ context.Context, userID domain.UserID, txID uuid.UUID) error {
@@ -605,5 +683,120 @@ func TestLedgerUnavailableReturns503WhenUnconfigured(t *testing.T) {
 	})
 	if rec := doJSONRequest(t, router, http.MethodGet, "/api/v1/categories", tok, nil); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 when ledger service is nil, got %d", rec.Code)
+	}
+}
+
+func TestCounterpartyRuleHTTPFlowAndZeroPeek(t *testing.T) {
+	router, adminToken, userAToken, userBToken := setupPhase2TestHarness(t)
+
+	createCat := func(name string) domain.Category {
+		rec := doJSONRequest(t, router, http.MethodPost, "/api/v1/categories", userAToken, map[string]string{
+			"name":  name,
+			"type":  "expense",
+			"color": "#C23C26",
+		})
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create category %q failed: %d %s", name, rec.Code, rec.Body.String())
+		}
+		var out categoryResponse
+		_ = json.NewDecoder(rec.Body).Decode(&out)
+		return out.Category
+	}
+
+	billsCat := createCat("Hóa đơn & Nhà ở")
+	shopCat := createCat("Mua sắm")
+
+	// Create draft_ai transfer with full bank & account number.
+	rec := doJSONRequest(t, router, http.MethodPost, "/api/v1/transactions", userAToken, map[string]any{
+		"type":                   "expense",
+		"amountVnd":              3500000,
+		"merchantOrCounterparty": "NGUYEN VAN A",
+		"counterpartyBank":       "Techcombank",
+		"counterpartyAccount":    "1903 6868 1234 56",
+		"occurredAt":             "2026-12-10T09:00:00+07:00",
+		"status":                 "draft_ai",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST draft transfer failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var created transactionResponse
+	_ = json.NewDecoder(rec.Body).Decode(&created)
+	if created.Transaction.CounterpartyBank != "TCB" || created.Transaction.CounterpartyAccount != "19036868123456" {
+		t.Fatalf("unexpected normalized bank/account: %+v", created.Transaction)
+	}
+
+	// Lookup before confirm -> null rule.
+	rec = doJSONRequest(t, router, http.MethodGet, "/api/v1/counterparty-rules/lookup?type=expense&bank=TCB&account=19036868123456", userAToken, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("lookup expected 200, got %d", rec.Code)
+	}
+	var lookupResp counterpartyRuleLookupResponse
+	_ = json.NewDecoder(rec.Body).Decode(&lookupResp)
+	if lookupResp.Rule != nil {
+		t.Fatalf("expected nil rule before confirmation, got %+v", lookupResp.Rule)
+	}
+
+	// Confirm draft_ai -> teaches Option B rule (category + preferredMerchant).
+	rec = doJSONRequest(t, router, http.MethodPatch, "/api/v1/transactions/"+created.Transaction.ID.String(), userAToken, map[string]any{
+		"status":                 "confirmed",
+		"categoryId":             billsCat.ID.String(),
+		"merchantOrCounterparty": "Tiền phòng trọ",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("confirm failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSONRequest(t, router, http.MethodGet, "/api/v1/counterparty-rules/lookup?type=expense&bank=TCB&account=19036868123456", userAToken, nil)
+	_ = json.NewDecoder(rec.Body).Decode(&lookupResp)
+	if lookupResp.Rule == nil || lookupResp.Rule.CategoryID == nil || *lookupResp.Rule.CategoryID != billsCat.ID || lookupResp.Rule.PreferredMerchant != "Tiền phòng trọ" {
+		t.Fatalf("expected Option B rule after confirm, got %+v", lookupResp.Rule)
+	}
+
+	// Search by full account number finds User A's transaction.
+	rec = doJSONRequest(t, router, http.MethodGet, "/api/v1/transactions?q=19036868123456", userAToken, nil)
+	var searchResp transactionsResponse
+	_ = json.NewDecoder(rec.Body).Decode(&searchResp)
+	if len(searchResp.Transactions) != 1 || searchResp.Transactions[0].ID != created.Transaction.ID {
+		t.Fatalf("expected account search match, got %+v", searchResp.Transactions)
+	}
+
+	// Edit confirmed tx -> latest edit overrides learned rule.
+	rec = doJSONRequest(t, router, http.MethodPatch, "/api/v1/transactions/"+created.Transaction.ID.String(), userAToken, map[string]any{
+		"categoryId":             shopCat.ID.String(),
+		"merchantOrCounterparty": "Tiền cọc nội thất",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("edit confirmed tx failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSONRequest(t, router, http.MethodGet, "/api/v1/counterparty-rules/lookup?type=expense&account=19036868123456", userAToken, nil)
+	_ = json.NewDecoder(rec.Body).Decode(&lookupResp)
+	if lookupResp.Rule == nil || lookupResp.Rule.CategoryID == nil || *lookupResp.Rule.CategoryID != shopCat.ID || lookupResp.Rule.PreferredMerchant != "Tiền cọc nội thất" {
+		t.Fatalf("expected latest edit to win on lookup, got %+v", lookupResp.Rule)
+	}
+
+	// Zero-Peek cross-tenant checks for User B and Admin.
+	for _, actor := range []struct {
+		name  string
+		token string
+	}{
+		{"userB", userBToken},
+		{"admin", adminToken},
+	} {
+		rec := doJSONRequest(t, router, http.MethodGet, "/api/v1/counterparty-rules/lookup?type=expense&bank=TCB&account=19036868123456", actor.token, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s lookup expected 200, got %d", actor.name, rec.Code)
+		}
+		var actorLookup counterpartyRuleLookupResponse
+		_ = json.NewDecoder(rec.Body).Decode(&actorLookup)
+		if actorLookup.Rule != nil {
+			t.Fatalf("%s leaked User A counterparty rule: %+v", actor.name, actorLookup.Rule)
+		}
+
+		rec = doJSONRequest(t, router, http.MethodGet, "/api/v1/transactions?q=19036868123456", actor.token, nil)
+		var actorSearch transactionsResponse
+		_ = json.NewDecoder(rec.Body).Decode(&actorSearch)
+		if len(actorSearch.Transactions) != 0 {
+			t.Fatalf("%s account search leaked User A tx: %+v", actor.name, actorSearch.Transactions)
+		}
 	}
 }

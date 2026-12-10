@@ -83,6 +83,7 @@ func NewRouter(cfg config.Config, deps Dependencies) http.Handler {
 					ledgerGroup.Patch("/transactions/{id}", handleUpdateTransaction(deps.Ledger))
 					ledgerGroup.Delete("/transactions/{id}", handleDeleteTransaction(deps.Ledger))
 
+					ledgerGroup.Get("/counterparty-rules/lookup", handleLookupCounterpartyRule(deps.Ledger))
 					ledgerGroup.Get("/dashboard/summary", handleDashboardSummary(deps.Ledger))
 				})
 
