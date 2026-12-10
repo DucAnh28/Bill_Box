@@ -201,3 +201,13 @@ export interface ReceiptJobsResponse {
 export interface ReceiptJobResponse {
   job: ReceiptJob;
 }
+
+export interface AppVersionResponse {
+  platform: string;
+  latestVersionCode: number;
+  latestVersionName: string;
+  downloadUrl: string;
+  releaseNotes?: string;
+  publishedAt?: string;
+  source: 'env' | 'github_release' | 'none' | string;
+}

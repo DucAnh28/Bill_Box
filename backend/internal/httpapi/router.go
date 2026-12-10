@@ -26,10 +26,11 @@ type DBHealthChecker interface {
 
 // Dependencies holds the runtime services mounted into the HTTP router.
 type Dependencies struct {
-	DBHealth DBHealthChecker
-	Auth     *auth.Service
-	Ledger   *ledger.Service
-	Receipts *receipt.Service
+	DBHealth   DBHealthChecker
+	Auth       *auth.Service
+	Ledger     *ledger.Service
+	Receipts   *receipt.Service
+	AppVersion *AppVersionChecker
 }
 
 // HealthResponse is returned by GET /api/v1/health.
@@ -43,6 +44,11 @@ type HealthResponse struct {
 // NewRouter constructs the primary BillBox HTTP router with API endpoints
 // and embedded SPA fallback handling.
 func NewRouter(cfg config.Config, deps Dependencies) http.Handler {
+	appVersion := deps.AppVersion
+	if appVersion == nil {
+		appVersion = NewAppVersionChecker(cfg, nil)
+	}
+
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
@@ -63,6 +69,8 @@ func NewRouter(cfg config.Config, deps Dependencies) http.Handler {
 					DBConnected: connected,
 				})
 			})
+
+			v1.Get("/app/version", handleGetAppVersion(appVersion))
 
 			v1.Post("/auth/login", handleLogin(deps.Auth))
 			v1.Post("/auth/accept-invite", handleAcceptInvite(deps.Auth))
