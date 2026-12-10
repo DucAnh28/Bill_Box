@@ -50,12 +50,21 @@ BillBox shares a single Supabase PostgreSQL project across test and production e
 
 ---
 
-## Rule 5 — Quality & Git Discipline
+## Rule 5 — Quality, Git, Commit & PR Discipline
 
-- Follow **Conventional Commits** (`feat(scope): ...`, `fix(scope): ...`, `docs(scope): ...`, `chore(scope): ...`, `refactor(scope): ...`, `test(scope): ...`).
-- Never commit secrets (`.env`, JWT secrets, API keys, service tokens), real personal receipt images, compiled binaries, `node_modules`, `web/dist`, or `*.apk` files.
+Full conventions live in [docs/conventions/git.md](docs/conventions/git.md) and [.github/pull_request_template.md](.github/pull_request_template.md).
+
+- **Branch naming (Conventional Branch 1.1.0):** Use `feature/<desc>`, `bugfix/<desc>`, `hotfix/<desc>`, `release/v<x.y.z>`, or `chore/<desc>` from `main` (validated via `node scripts/check-branch-name.mjs`). Rebase onto `origin/main` before opening a PR.
+- **Conventional Commits:**
+  - `feat(<scope>): ...` **MUST** explain clearly what feature or flow was added.
+  - `fix(<scope>): ...` (on `bugfix/` or `hotfix/`) **MUST** explicitly state what bug was fixed (plus root cause/fix summary in body); generic `fix bug` messages are forbidden.
+  - Other valid types: `refactor`, `perf`, `test`, `docs`, `chore`, `build`, `ci`, `style`, `revert`.
+- **Pull Requests:** Follow [.github/pull_request_template.md](.github/pull_request_template.md) with clear Before -> After explanations, observed test/command evidence, and **embedded rendered UI screenshots (`docs/screens/...` via `?raw=true`) whenever UI changes** (including `390px` captures for mobile/responsive work and font verification against [docs/ui/design-direction.md](docs/ui/design-direction.md)).
+- **UTF-8 / Font Verification:** Write Vietnamese commit/PR text via UTF-8 no-BOM files (`git commit -F`, `gh pr ... --body-file`, `gh api --input`) and verify with `node scripts/check-text-encoding.mjs` (`--commit HEAD` and `--pr <number>`).
+- Never commit secrets (`.env`, JWT secrets, API keys, service tokens), real personal receipt images, compiled binaries, `node_modules`, `web/dist`, `*.apk`, or `graphify-out/` files.
 - Before opening or updating any PR, all of the following checks **MUST** pass:
-  1. `pnpm.cmd --dir web run typecheck` (TypeScript `strict: true`, zero errors)
-  2. `pnpm.cmd --dir web run build`
-  3. `$env:CGO_ENABLED='0'; go -C backend test -v ./...`
-  4. `$env:CGO_ENABLED='0'; go -C backend build ./cmd/billbox`
+  1. `node scripts/check-branch-name.mjs` and `node scripts/check-text-encoding.mjs --commit HEAD`
+  2. `pnpm.cmd --dir web run typecheck` (TypeScript `strict: true`, zero errors)
+  3. `pnpm.cmd --dir web run build`
+  4. `$env:CGO_ENABLED='0'; go -C backend test -v ./...`
+  5. `$env:CGO_ENABLED='0'; go -C backend build ./cmd/billbox` (delete temporary `backend/billbox.exe` afterward)
