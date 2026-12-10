@@ -11,10 +11,11 @@ BRANCH="${BILLBOX_BRANCH:-main}"
 HEALTH_URL="${BILLBOX_HEALTH_URL:-http://127.0.0.1:8095/api/v1/health}"
 LOCK_FILE="${BILLBOX_LOCK_FILE:-/tmp/billbox-autodeploy.lock}"
 
+expected_sha="${1:-}"
 exec 9>"$LOCK_FILE"
-if ! flock -n 9; then
+if ! flock -w 600 9; then
   echo "[billbox-autodeploy] another deployment is already in progress; exiting."
-  exit 0
+  exit 1
 fi
 
 cd "$REPO_DIR"
@@ -39,6 +40,11 @@ git fetch --prune "$REMOTE" "$BRANCH"
 old_sha="$(git rev-parse HEAD)"
 remote_sha="$(git rev-parse "${REMOTE}/${BRANCH}")"
 
+if [ -n "$expected_sha" ] && [ "$expected_sha" != "$remote_sha" ]; then
+  echo "[billbox-autodeploy] main moved past the verified commit; skipping superseded deployment."
+  exit 0
+fi
+
 if [ "$old_sha" = "$remote_sha" ]; then
   exit 0
 fi
@@ -51,8 +57,8 @@ rollback_deploy() {
   docker compose up -d --build --remove-orphans || true
 }
 
-if ! git pull --ff-only "$REMOTE" "$BRANCH"; then
-  echo "[billbox-autodeploy] git pull --ff-only failed." >&2
+if ! git merge --ff-only "$remote_sha"; then
+  echo "[billbox-autodeploy] fast-forward failed." >&2
   exit 1
 fi
 
@@ -86,7 +92,6 @@ if [ "$healthy" -ne 1 ]; then
 fi
 
 echo "[billbox-autodeploy] deploy succeeded at $(git rev-parse --short HEAD)."
-docker image prune -f >/dev/null 2>&1 || true
 
 for py in python3 python; do
   if command -v "$py" >/dev/null 2>&1 && "$py" -c "import graphify" >/dev/null 2>&1; then

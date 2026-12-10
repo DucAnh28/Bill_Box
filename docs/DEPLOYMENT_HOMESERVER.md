@@ -8,7 +8,7 @@
 
 - **Container:** Single `alpine:3.21` non-root container running the statically linked `CGO_ENABLED=0` Go binary (`/bin/billbox`) with embedded React SPA assets (~25 MB RAM idle).
 - **Port Binding:** Bound strictly to loopback `127.0.0.1:8095:8095` (never `0.0.0.0:8095`). External ingress passes exclusively through Cloudflare Zero Trust Tunnel.
-- **Public Hostname:** `https://billbox.ducanhdev2k.dpdns.org` → Cloudflare Tunnel → `http://127.0.0.1:8095`.
+- **Public Hostname:** `https://billbox.ducanhdev2k.dpdns.org` â†’ Cloudflare Tunnel â†’ `http://127.0.0.1:8095`.
 - **Database:** Self-hosted `postgres:19-alpine` container (`billbox-postgres`) persisted in Docker volume `billbox_pgdata` mounted at `/var/lib/postgresql` (PostgreSQL 18+/19 official layout). The PostgreSQL port stays internal to Docker Compose (not published to host) and uses `POSTGRES_DB=billbox`, `POSTGRES_USER=billbox`, `DB_SCHEMA=billbox_prod`, and `DB_SIMPLE_PROTOCOL=false`. (If pointing HomeServer at an external Supabase pooler instead, set `DATABASE_URL=...:6543/...` and `DB_SIMPLE_PROTOCOL=true`.)
 - **AI Gateway (`9router`):** Local OpenAI-compatible proxy on port `20128` (`AI_BASE_URL=http://host.docker.internal:20128/v1` or host networking, `AI_MODEL=gemini/gemini-3.5-flash-lite`).
 - **Email & Cold Storage (`gog`):** Uses host `gog` CLI (`gog gmail` for invite emails, `gog drive` for background cold receipt sync and on-demand reload under `GDRIVE_ROOT_FOLDER=BillBox`).
@@ -111,24 +111,8 @@ curl -fsS https://billbox.ducanhdev2k.dpdns.org/api/v1/health
 
 ---
 
-## 5. Auto-Deploy on Merge to `main` & Graphify Auto-Refresh
+## 5. GitHub Actions deployment
 
-HomeServer can poll `origin/main` every 5 minutes, rebuild the single binary Docker container when new commits land, verify `/api/v1/health` (`status: ok` and `dbConnected: true`), automatically roll back to the previous commit if build or health verification fails, and keep the local knowledge graph updated.
+After a push to main passes the verify job, the production deployment job connects over Tailscale and sends the verified commit SHA over SSH. Keep the old polling timer disabled. Monitor the build, container restart, health check and rollback output in the Deploy to HomeServer job.
 
-Install once on HomeServer (after merging or pulling `scripts/install-homeserver-autodeploy.sh`):
-
-```bash
-cd /home/ducanh/.openclaw/workspace/projects-github/Bill_Box && git pull --ff-only origin main && bash scripts/install-homeserver-autodeploy.sh
-```
-
-What `scripts/install-homeserver-autodeploy.sh` does:
-1. Installs Graphify git hooks via `scripts/install-graphify-hook.sh` if `graphify` is installed (`python3 -m pip install --user graphifyy`).
-2. Installs a `systemd --user` timer (`billbox-autodeploy.timer`, running every 5 minutes) or an idempotent user `crontab` fallback executing `scripts/homeserver-autodeploy.sh`.
-3. Never installs Android SDK, JDK, or Gradle on HomeServer.
-
-To trigger an immediate deploy check manually on HomeServer:
-
-```bash
-bash /home/ducanh/.openclaw/workspace/projects-github/Bill_Box/scripts/homeserver-autodeploy.sh
-```
-
+The GitHub production environment permits deployments from main. Set TS_OAUTH_CLIENT_ID and TS_OAUTH_SECRET to a Tailscale OAuth client with auth-key write scope for tag:billbox-deploy. Grant that tag network access to the BillBox host on TCP port 22. The environment also holds BILLBOX_DEPLOY_KEY, BILLBOX_SSH_HOST and the pinned BILLBOX_KNOWN_HOSTS entry. The matching authorized key on HomeServer uses restrict and a forced command pointing to ~/.local/bin/billbox-actions-deploy. It accepts a main commit SHA and runs the deployment script from that revision.

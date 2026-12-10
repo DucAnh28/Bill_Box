@@ -79,3 +79,33 @@ jobs:
           trap 'rm -f /tmp/billbox; find backend/webdist -mindepth 1 -maxdepth 1 ! -name embed.go ! -name placeholder.html -exec rm -rf -- {} +' EXIT
           cp -a web/dist/. backend/webdist/
           go -C backend build -trimpath -ldflags="-s -w" -o /tmp/billbox ./cmd/billbox
+
+  deploy:
+    name: Deploy to HomeServer
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 25
+    permissions: {}
+    steps:
+      - name: Connect to HomeServer network
+        uses: tailscale/github-action@6cae46e2d796f265265cfcf628b72a32b4d7cade # v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:billbox-deploy
+      - name: Deploy verified commit and check health
+        env:
+          DEPLOY_KEY: ${{ secrets.BILLBOX_DEPLOY_KEY }}
+          SSH_HOST: ${{ vars.BILLBOX_SSH_HOST }}
+          KNOWN_HOSTS: ${{ vars.BILLBOX_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
+          trap 'rm -f "$RUNNER_TEMP/deploy_key"' EXIT
+          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          ssh -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/deploy_key" \
+            "ducanh@$SSH_HOST" "$GITHUB_SHA"
