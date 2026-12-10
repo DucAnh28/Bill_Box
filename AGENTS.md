@@ -90,3 +90,13 @@ $env:CGO_ENABLED='0'; go -C backend build ./cmd/billbox
 ```
 
 Verify `git status` is clean of build artifacts (delete any temporary `backend/billbox.exe` after verifying the build) before committing.
+
+---
+
+## 6. Knowledge Graph (graphify)
+
+`graphify-out/` (graph.html, GRAPH_REPORT.md, graph.json) is a local, git-ignored knowledge graph of the repo. Query it before broad codebase searches.
+
+- **Auto-refresh:** git hooks rebuild the graph after commit/checkout/merge. Hooks are not committed, so install once per machine: Laptop Windows `.\scripts\install-graphify-hook.ps1`; HomeServer `sh scripts/install-graphify-hook.sh` (needs `python3 -m pip install --user graphifyy` first).
+- **Code only:** the hook re-extracts changed *code* files for free. After changing docs or screenshots (`docs/`, `*.md`, `docs/screens/`), run `/graphify --update` (this uses the LLM and costs tokens).
+- Never commit `graphify-out/`.
