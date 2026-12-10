@@ -163,3 +163,16 @@ export interface DashboardSummaryResponse {
   cashflow6m: MonthlyCashflowPoint[];
   expenseByCategory: CategorySpendSummary[];
 }
+
+export interface UploadReceiptResponse {
+  attachment: Attachment;
+  job: ReceiptJob;
+}
+
+export interface ReceiptJobsResponse {
+  jobs: ReceiptJob[];
+}
+
+export interface ReceiptJobResponse {
+  job: ReceiptJob;
+}

@@ -26,6 +26,7 @@ import {
   SearchIcon,
   TrashIcon,
 } from '../components/Icons';
+import { ReceiptImagePreview } from '../components/ReceiptImagePreview';
 
 interface LedgerPageProps {
   categories: Category[];
@@ -837,6 +838,19 @@ export function LedgerPage({
               >
                 <AlertIcon size={17} className="mt-0.5 shrink-0" />
                 <span>{editError}</span>
+              </div>
+            )}
+
+            {selectedTx.attachmentId && (
+              <div className="flex min-w-0 flex-col gap-2">
+                <span className="text-[13.5px] font-semibold text-[#44335A]">
+                  Ảnh biên lai đính kèm
+                </span>
+                <ReceiptImagePreview
+                  attachmentId={selectedTx.attachmentId}
+                  compact
+                  alt={`Ảnh biên lai của ${selectedTx.merchantOrCounterparty || 'giao dịch'}`}
+                />
               </div>
             )}
 

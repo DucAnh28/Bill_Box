@@ -64,6 +64,7 @@ export default function App() {
   const [draftCount, setDraftCount] = useState<number>(0);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [pendingLedgerTxId, setPendingLedgerTxId] = useState<string | undefined>(undefined);
+  const [incomingReceiptFile, setIncomingReceiptFile] = useState<File | null>(null);
   const [notice, setNotice] = useState<ToastNotice | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
 
@@ -101,6 +102,7 @@ export default function App() {
     setDraftCount(0);
     setActiveTab('overview');
     setPendingLedgerTxId(undefined);
+    setIncomingReceiptFile(null);
     setNotice(null);
     if (reason) {
       setSessionNotice(reason);
@@ -217,6 +219,29 @@ export default function App() {
     setDraftCount((prev) => Math.max(0, prev + delta));
   }, []);
 
+  const handleIncomingReceiptFile = useCallback((file: File) => {
+    setIncomingReceiptFile(file);
+    setActiveTab('receipts');
+  }, []);
+
+  const handleClearIncomingReceiptFile = useCallback(() => {
+    setIncomingReceiptFile(null);
+  }, []);
+
+  // Bridge seam for Phase 4 Android Share Target / native camera capture events.
+  useEffect(() => {
+    const onIncomingReceiptEvent = (event: Event) => {
+      const detail = (event as CustomEvent<{ file?: unknown }>).detail;
+      if (detail?.file instanceof File) {
+        handleIncomingReceiptFile(detail.file);
+      }
+    };
+    window.addEventListener('billbox:incoming-receipt', onIncomingReceiptEvent);
+    return () => {
+      window.removeEventListener('billbox:incoming-receipt', onIncomingReceiptEvent);
+    };
+  }, [handleIncomingReceiptFile]);
+
   if (booting) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-[#FFF7EC] px-4 text-center text-[#2E1F3D]">
@@ -272,6 +297,8 @@ export default function App() {
           onDraftCountSync={setDraftCount}
           onNotify={showNotice}
           onOpenLedger={() => setActiveTab('ledger')}
+          incomingFile={incomingReceiptFile}
+          onClearIncomingFile={handleClearIncomingReceiptFile}
         />
       )}
 
