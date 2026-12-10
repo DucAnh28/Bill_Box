@@ -122,3 +122,44 @@ export interface ReceiptExtractionResult {
   note: string;
   confidence: number;
 }
+
+export interface CategoriesResponse {
+  categories: Category[];
+}
+
+export interface CategoryResponse {
+  category: Category;
+}
+
+export interface TransactionsResponse {
+  transactions: Transaction[];
+  nextCursor?: string;
+}
+
+export interface TransactionResponse {
+  transaction: Transaction;
+}
+
+export interface MonthlyCashflowPoint {
+  month: string;
+  incomeVnd: number;
+  expenseVnd: number;
+}
+
+export interface CategorySpendSummary {
+  categoryId?: string;
+  categoryName: string;
+  color: string;
+  totalVnd: number;
+}
+
+export interface DashboardSummaryResponse {
+  month: string;
+  confirmedIncomeVnd: number;
+  confirmedExpenseVnd: number;
+  netCashflowVnd: number;
+  draftCount: number;
+  draftTotalVnd: number;
+  cashflow6m: MonthlyCashflowPoint[];
+  expenseByCategory: CategorySpendSummary[];
+}

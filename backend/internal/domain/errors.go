@@ -18,4 +18,7 @@ var (
 	ErrLastActiveAdmin            = errors.New("cannot disable or demote the last active admin")
 	ErrAuthNotConfigured          = errors.New("authentication is not configured")
 	ErrMailDeliveryFailed         = errors.New("failed to deliver email")
+	ErrCategoryNameExists         = errors.New("category name already exists for this type")
+	ErrCategoryNotFound           = errors.New("category not found")
+	ErrInvalidStatusTransition    = errors.New("confirmed transactions cannot revert to draft_ai")
 )

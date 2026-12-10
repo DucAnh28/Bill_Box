@@ -1,0 +1,31 @@
+package domain
+
+import "github.com/google/uuid"
+
+// MonthlyCashflowPoint holds confirmed integer VND income and expense totals for a YYYY-MM month.
+type MonthlyCashflowPoint struct {
+	Month      string `json:"month"`
+	IncomeVND  int64  `json:"incomeVnd"`
+	ExpenseVND int64  `json:"expenseVnd"`
+}
+
+// CategorySpendSummary aggregates confirmed expense totals by category for a selected month.
+type CategorySpendSummary struct {
+	CategoryID   *uuid.UUID `json:"categoryId,omitempty"`
+	CategoryName string     `json:"categoryName"`
+	Color        string     `json:"color"`
+	TotalVND     int64      `json:"totalVnd"`
+}
+
+// DashboardSummary summarizes confirmed cashflow, 6-month history, category breakdown,
+// and pending draft_ai totals (kept strictly separate from confirmed KPIs).
+type DashboardSummary struct {
+	Month               string                 `json:"month"`
+	ConfirmedIncomeVND  int64                  `json:"confirmedIncomeVnd"`
+	ConfirmedExpenseVND int64                  `json:"confirmedExpenseVnd"`
+	NetCashflowVND      int64                  `json:"netCashflowVnd"`
+	DraftCount          int                    `json:"draftCount"`
+	DraftTotalVND       int64                  `json:"draftTotalVnd"`
+	Cashflow6M          []MonthlyCashflowPoint `json:"cashflow6m"`
+	ExpenseByCategory   []CategorySpendSummary `json:"expenseByCategory"`
+}
