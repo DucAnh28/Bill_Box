@@ -13,6 +13,7 @@ Chronological record of architectural decisions for BillBox. Every entry is date
 ## Related Reference Docs
 
 - [Product & Technical Specification](../SPEC.md) — User stories, PostgreSQL DDL, REST API contracts, AI JSON schema, and testing seams.
+- [Git, Commit, PR & UTF-8 Conventions](../conventions/git.md) — Quy chuẩn đặt tên nhánh (`feature/`, `bugfix/`, ...), commit, mẫu PR kèm ảnh chụp UI và kiểm tra font/UTF-8.
 - [UI Design Direction](../ui/design-direction.md) — Token màu/chữ, mascot Bi, đặc tả 4 màn web, kế hoạch mobile; bản mẫu chạy được ở [../ui/prototype/](../ui/prototype/README.md).
 - [Android Debug Guide](../ANDROID_DEBUG_GUIDE.md) — Laptop-only APK build workflow and API endpoint switching.
 - [HomeServer Deployment Guide](../DEPLOYMENT_HOMESERVER.md) — Production Docker Compose, `9router`, `gog`, and Cloudflare Zero Trust Tunnel setup.
