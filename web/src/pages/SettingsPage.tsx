@@ -9,18 +9,29 @@ import {
   ApiError,
   createCategory,
   deleteCategory,
+  getApiBaseUrl,
   getHealth,
+  setApiBaseUrl,
   updateCategory,
 } from '../lib/api';
+import {
+  DEFAULT_NATIVE_API_BASE_URL,
+  getReminderSettings,
+  isNativeAndroid,
+  saveDailyReminder,
+  USB_DEBUG_API_BASE_URL,
+} from '../lib/mobile';
 import { formatDateTimeVi } from '../lib/format';
 import {
   AlertIcon,
+  BellIcon,
   CheckIcon,
   CloseIcon,
   EditIcon,
   LogOutIcon,
   PlusIcon,
   RefreshIcon,
+  ServerIcon,
   SettingsShieldIcon,
   TrashIcon,
 } from '../components/Icons';
@@ -72,6 +83,21 @@ export function SettingsPage({
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [healthError, setHealthError] = useState<string | null>(null);
 
+  // Mobile API endpoint & offline daily reminder state
+  const nativeAndroid = isNativeAndroid();
+  const [apiUrlInput, setApiUrlInput] = useState<string>(() => getApiBaseUrl());
+  const [savingApiUrl, setSavingApiUrl] = useState(false);
+  const [apiUrlError, setApiUrlError] = useState<string | null>(null);
+
+  const initialReminder = getReminderSettings();
+  const [reminderEnabled, setReminderEnabled] = useState<boolean>(initialReminder.enabled);
+  const [reminderTime, setReminderTime] = useState<string>(
+    () =>
+      `${String(initialReminder.hour).padStart(2, '0')}:${String(initialReminder.minute).padStart(2, '0')}`,
+  );
+  const [savingReminder, setSavingReminder] = useState(false);
+  const [reminderError, setReminderError] = useState<string | null>(null);
+
   // Admin Zero-Peek state (only loaded when user.role === 'admin')
   const isAdmin = user.role === 'admin';
   const [invites, setInvites] = useState<UserInvite[]>([]);
@@ -94,6 +120,84 @@ export function SettingsPage({
       setCheckingHealth(false);
     }
   }, [onHealthUpdate]);
+
+  const handleSaveApiBaseUrl = async (rawUrl: string) => {
+    const trimmed = rawUrl.trim().replace(/\/+$/, '');
+    if (trimmed && !/^https?:\/\/[^/\s]+/i.test(trimmed)) {
+      setApiUrlError('Địa chỉ máy chủ cần bắt đầu bằng http:// hoặc https://');
+      return;
+    }
+
+    setSavingApiUrl(true);
+    setApiUrlError(null);
+    setHealthError(null);
+    setApiBaseUrl(trimmed);
+    setApiUrlInput(getApiBaseUrl());
+
+    try {
+      const resp = await getHealth();
+      onHealthUpdate(resp);
+      onNotify(
+        'success',
+        `Đã lưu địa chỉ máy chủ và kết nối tới ${resp.app} (${resp.dbSchema}).`,
+      );
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'Đã lưu địa chỉ nhưng không kết nối được tới máy chủ BillBox.';
+      setApiUrlError(msg);
+      onNotify('error', msg);
+    } finally {
+      setSavingApiUrl(false);
+    }
+  };
+
+  const handleSaveReminder = async (e: FormEvent) => {
+    e.preventDefault();
+    setReminderError(null);
+    const [hourStr = '21', minuteStr = '00'] = reminderTime.split(':');
+    const hour = Number.parseInt(hourStr, 10);
+    const minute = Number.parseInt(minuteStr, 10);
+    if (!Number.isFinite(hour) || !Number.isFinite(minute)) {
+      setReminderError('Vui lòng chọn giờ nhắc hợp lệ (HH:MM).');
+      return;
+    }
+
+    setSavingReminder(true);
+    try {
+      const result = await saveDailyReminder(reminderEnabled, hour, minute);
+      setReminderEnabled(result.settings.enabled);
+      setReminderTime(
+        `${String(result.settings.hour).padStart(2, '0')}:${String(result.settings.minute).padStart(2, '0')}`,
+      );
+
+      if (result.permissionDenied) {
+        const msg =
+          'Ứng dụng chưa được cấp quyền thông báo trên Android. Hãy bật quyền Thông báo trong Cài đặt thiết bị.';
+        setReminderError(msg);
+        onNotify('error', msg);
+      } else if (!result.settings.enabled) {
+        onNotify('info', 'Đã tắt nhắc ghi sổ hằng ngày.');
+      } else if (result.nativeScheduled) {
+        onNotify(
+          'success',
+          `Đã đặt nhắc ghi sổ ngoại tuyến hằng ngày lúc ${String(result.settings.hour).padStart(2, '0')}:${String(result.settings.minute).padStart(2, '0')}.`,
+        );
+      } else {
+        onNotify(
+          'info',
+          `Đã lưu giờ nhắc ${String(result.settings.hour).padStart(2, '0')}:${String(result.settings.minute).padStart(2, '0')} (thông báo đẩy cục bộ hoạt động trên ứng dụng Android).`,
+        );
+      }
+    } catch {
+      const msg = 'Không thể cập nhật lịch nhắc lúc này. Vui lòng thử lại.';
+      setReminderError(msg);
+      onNotify('error', msg);
+    } finally {
+      setSavingReminder(false);
+    }
+  };
 
   const loadAdminData = useCallback(
     async (signal?: AbortSignal) => {
@@ -597,6 +701,191 @@ export function SettingsPage({
                 </dd>
               </div>
             </dl>
+          </section>
+
+          {/* Mobile App & Offline Daily Reminder Card */}
+          <section
+            aria-label="Ứng dụng di động và Nhắc ghi hằng ngày"
+            className="bb-card flex flex-col gap-4 p-5"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="font-display text-[17.5px] font-extrabold text-[#2E1F3D]">
+                  Ứng dụng di động &amp; Nhắc ghi hằng ngày
+                </h2>
+                <p className="mt-0.5 text-[13.5px] text-[#5C4A6B]">
+                  Đổi máy chủ API cho bản Android và đặt lịch nhắc ghi sổ cục bộ ngoại tuyến.
+                </p>
+              </div>
+              <span
+                className={`inline-flex items-center rounded-full px-3 py-1 text-[12px] font-bold ${
+                  nativeAndroid
+                    ? 'bg-[#D6F2E5] text-[#0D6B4A]'
+                    : 'bg-[#FFF2E4] text-[#44335A]'
+                }`}
+              >
+                {nativeAndroid ? 'Android APK' : 'Trình duyệt Web'}
+              </span>
+            </div>
+
+            {/* API Endpoint Block */}
+            <div className="flex flex-col gap-2.5 rounded-[16px] border border-[#F1E1D0] bg-[#FFF2E4]/70 p-3.5">
+              <div className="flex items-center gap-2 text-[14px] font-bold text-[#2E1F3D]">
+                <ServerIcon size={15} className="shrink-0 text-[#C23C26]" />
+                <span>Địa chỉ máy chủ API</span>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  disabled={savingApiUrl}
+                  onClick={() => void handleSaveApiBaseUrl(DEFAULT_NATIVE_API_BASE_URL)}
+                  className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
+                    apiUrlInput === DEFAULT_NATIVE_API_BASE_URL
+                      ? 'bg-[#C23C26] text-[#FFFFFF]'
+                      : 'border border-[#E3C9AE] bg-[#FFFFFF] text-[#44335A] hover:bg-[#FFEEDE]'
+                  }`}
+                >
+                  HomeServer (HTTPS)
+                </button>
+                <button
+                  type="button"
+                  disabled={savingApiUrl}
+                  onClick={() => void handleSaveApiBaseUrl(USB_DEBUG_API_BASE_URL)}
+                  className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
+                    apiUrlInput === USB_DEBUG_API_BASE_URL
+                      ? 'bg-[#C23C26] text-[#FFFFFF]'
+                      : 'border border-[#E3C9AE] bg-[#FFFFFF] text-[#44335A] hover:bg-[#FFEEDE]'
+                  }`}
+                >
+                  USB Debug (127.0.0.1:8095)
+                </button>
+                {!nativeAndroid && (
+                  <button
+                    type="button"
+                    disabled={savingApiUrl}
+                    onClick={() => void handleSaveApiBaseUrl('')}
+                    className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
+                      apiUrlInput === ''
+                        ? 'bg-[#C23C26] text-[#FFFFFF]'
+                        : 'border border-[#E3C9AE] bg-[#FFFFFF] text-[#44335A] hover:bg-[#FFEEDE]'
+                    }`}
+                  >
+                    Mặc định cùng tên miền
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="url"
+                  inputMode="url"
+                  aria-label="Địa chỉ máy chủ BillBox"
+                  placeholder={DEFAULT_NATIVE_API_BASE_URL}
+                  value={apiUrlInput}
+                  onChange={(e) => setApiUrlInput(e.target.value)}
+                  disabled={savingApiUrl}
+                  className="bb-input flex-1"
+                />
+                <button
+                  type="button"
+                  disabled={savingApiUrl}
+                  onClick={() => void handleSaveApiBaseUrl(apiUrlInput)}
+                  className="bb-btn-secondary min-h-[42px] shrink-0 px-4 py-2 text-[13.5px]"
+                >
+                  <RefreshIcon size={14} />
+                  <span>{savingApiUrl ? 'Đang kiểm tra...' : 'Lưu & Kiểm tra'}</span>
+                </button>
+              </div>
+
+              {apiUrlError && (
+                <p
+                  role="alert"
+                  className="rounded-[10px] bg-[#FFE1E8] px-3 py-2 text-[13px] font-semibold text-[#B8264A]"
+                >
+                  {apiUrlError}
+                </p>
+              )}
+            </div>
+
+            {/* Offline Daily Reminder Block */}
+            <form
+              onSubmit={(e) => void handleSaveReminder(e)}
+              className="flex flex-col gap-3 rounded-[16px] border border-[#F1E1D0] bg-[#FFF2E4]/70 p-3.5"
+              noValidate
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[14px] font-bold text-[#2E1F3D]">
+                  <BellIcon size={15} className="shrink-0 text-[#C23C26]" />
+                  <span>Nhắc ghi sổ hằng ngày (ngoại tuyến)</span>
+                </div>
+                <div
+                  role="group"
+                  aria-label="Bật tắt nhắc ghi hằng ngày"
+                  className="inline-flex rounded-full border border-[#E3C9AE] bg-[#FFFFFF] p-0.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setReminderEnabled(true)}
+                    disabled={savingReminder}
+                    className={`min-h-[32px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
+                      reminderEnabled ? 'bg-[#FFC94D] text-[#3B2A4A]' : 'text-[#5C4A6B]'
+                    }`}
+                  >
+                    Bật
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReminderEnabled(false)}
+                    disabled={savingReminder}
+                    className={`min-h-[32px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
+                      !reminderEnabled ? 'bg-[#FFE1D8] text-[#C23C26]' : 'text-[#5C4A6B]'
+                    }`}
+                  >
+                    Tắt
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[12.5px] font-semibold text-[#44335A]">
+                    Giờ nhắc mỗi ngày
+                  </span>
+                  <input
+                    type="time"
+                    value={reminderTime}
+                    onChange={(e) => setReminderTime(e.target.value)}
+                    disabled={savingReminder || !reminderEnabled}
+                    className="bb-input bb-num w-[140px] py-2 font-semibold"
+                  />
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={savingReminder}
+                  className="bb-btn-primary min-h-[42px] px-4 py-2 text-[13.5px]"
+                >
+                  <CheckIcon size={15} />
+                  <span>{savingReminder ? 'Đang lưu...' : 'Lưu lịch nhắc'}</span>
+                </button>
+              </div>
+
+              <p className="text-[12.5px] text-[#5C4A6B]">
+                {nativeAndroid
+                  ? 'Thông báo lặp lại hằng ngày ngay trên máy Android, không cần Internet hay Firebase.'
+                  : 'Cài đặt được lưu trên trình duyệt; thông báo đẩy cục bộ hoạt động khi mở trên ứng dụng BillBox Android.'}
+              </p>
+
+              {reminderError && (
+                <p
+                  role="alert"
+                  className="rounded-[10px] bg-[#FFE1E8] px-3 py-2 text-[13px] font-semibold text-[#B8264A]"
+                >
+                  {reminderError}
+                </p>
+              )}
+            </form>
           </section>
         </div>
       </div>
