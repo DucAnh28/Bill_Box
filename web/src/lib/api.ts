@@ -6,6 +6,7 @@ import type {
   AuthResponse,
   CategoriesResponse,
   CategoryResponse,
+  CounterpartyRuleLookupResponse,
   DashboardSummaryResponse,
   HealthResponse,
   MeResponse,
@@ -153,6 +154,12 @@ function mapFriendlyError(status: number, code: string, rawMessage?: string): st
     case 'invalid_request':
       if (rawMessage && rawMessage.toLowerCase().includes('amountvnd')) {
         return 'Số tiền phải là số nguyên dương lớn hơn 0 VND.';
+      }
+      if (rawMessage && rawMessage.toLowerCase().includes('counterpartyaccount')) {
+        return 'Số tài khoản nhận tối đa 40 ký tự.';
+      }
+      if (rawMessage && rawMessage.toLowerCase().includes('counterpartybank')) {
+        return 'Tên ngân hàng nhận tối đa 32 ký tự.';
       }
       if (rawMessage && rawMessage.toLowerCase().includes('password')) {
         return 'Mật khẩu cần từ 8 đến 72 ký tự.';
@@ -371,6 +378,8 @@ export interface CreateTransactionPayload {
   amountVnd: number;
   categoryId?: string | null;
   merchantOrCounterparty: string;
+  counterpartyBank?: string;
+  counterpartyAccount?: string;
   note: string;
   occurredAt: string;
   status?: TransactionStatus;
@@ -388,9 +397,24 @@ export interface UpdateTransactionPayload {
   amountVnd?: number;
   categoryId?: string | null;
   merchantOrCounterparty?: string;
+  counterpartyBank?: string;
+  counterpartyAccount?: string;
   note?: string;
   occurredAt?: string;
   status?: TransactionStatus;
+}
+
+export function lookupCounterpartyRule(
+  params: { type: TransactionType; bank?: string; account: string },
+  signal?: AbortSignal,
+): Promise<CounterpartyRuleLookupResponse> {
+  const qs = new URLSearchParams();
+  qs.set('type', params.type);
+  if (params.bank && params.bank.trim()) qs.set('bank', params.bank.trim());
+  qs.set('account', params.account.trim());
+  return request<CounterpartyRuleLookupResponse>(`/api/v1/counterparty-rules/lookup?${qs.toString()}`, {
+    signal,
+  });
 }
 
 export function updateTransaction(

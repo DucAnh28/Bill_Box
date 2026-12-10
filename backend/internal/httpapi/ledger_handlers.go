@@ -81,6 +81,8 @@ type createTransactionRequest struct {
 	AmountVND              int64                    `json:"amountVnd"`
 	CategoryID             nullableUUID             `json:"categoryId"`
 	MerchantOrCounterparty string                   `json:"merchantOrCounterparty"`
+	CounterpartyBank       string                   `json:"counterpartyBank"`
+	CounterpartyAccount    string                   `json:"counterpartyAccount"`
 	Note                   string                   `json:"note"`
 	OccurredAt             time.Time                `json:"occurredAt"`
 	Status                 domain.TransactionStatus `json:"status"`
@@ -91,9 +93,15 @@ type patchTransactionRequest struct {
 	AmountVND              *int64                    `json:"amountVnd"`
 	CategoryID             nullableUUID              `json:"categoryId"`
 	MerchantOrCounterparty *string                   `json:"merchantOrCounterparty"`
+	CounterpartyBank       *string                   `json:"counterpartyBank"`
+	CounterpartyAccount    *string                   `json:"counterpartyAccount"`
 	Note                   *string                   `json:"note"`
 	OccurredAt             *time.Time                `json:"occurredAt"`
 	Status                 *domain.TransactionStatus `json:"status"`
+}
+
+type counterpartyRuleLookupResponse struct {
+	Rule *domain.CounterpartyRule `json:"rule"`
 }
 
 func requireLedger(ledgerSvc *ledger.Service) func(http.Handler) http.Handler {
@@ -260,6 +268,8 @@ func handleCreateTransaction(ledgerSvc *ledger.Service) http.HandlerFunc {
 			AmountVND:              body.AmountVND,
 			CategoryID:             body.CategoryID.Value,
 			MerchantOrCounterparty: body.MerchantOrCounterparty,
+			CounterpartyBank:       body.CounterpartyBank,
+			CounterpartyAccount:    body.CounterpartyAccount,
 			Note:                   body.Note,
 			OccurredAt:             body.OccurredAt,
 			Status:                 body.Status,
@@ -298,6 +308,8 @@ func handleUpdateTransaction(ledgerSvc *ledger.Service) http.HandlerFunc {
 			CategoryIDSet:          body.CategoryID.Set,
 			CategoryID:             body.CategoryID.Value,
 			MerchantOrCounterparty: body.MerchantOrCounterparty,
+			CounterpartyBank:       body.CounterpartyBank,
+			CounterpartyAccount:    body.CounterpartyAccount,
 			Note:                   body.Note,
 			OccurredAt:             body.OccurredAt,
 			Status:                 body.Status,
@@ -329,6 +341,31 @@ func handleDeleteTransaction(ledgerSvc *ledger.Service) http.HandlerFunc {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func handleLookupCounterpartyRule(ledgerSvc *ledger.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		caller, ok := userFromContext(req.Context())
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+			return
+		}
+
+		q := req.URL.Query()
+		txType := domain.TransactionType(strings.TrimSpace(q.Get("type")))
+		if txType == "" {
+			txType = domain.TransactionTypeExpense
+		}
+		bank := q.Get("bank")
+		account := q.Get("account")
+
+		rule, err := ledgerSvc.LookupCounterpartyRule(req.Context(), caller.ID, txType, bank, account)
+		if err != nil {
+			writeLedgerError(w, err, "unable to look up counterparty rule")
+			return
+		}
+		writeJSON(w, http.StatusOK, counterpartyRuleLookupResponse{Rule: rule})
 	}
 }
 

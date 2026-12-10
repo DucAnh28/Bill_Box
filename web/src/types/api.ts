@@ -6,6 +6,8 @@ export type TransactionType = 'income' | 'expense';
 
 export type TransactionStatus = 'draft_ai' | 'confirmed';
 
+export type SuggestionSource = '' | 'account_memory' | 'ai_hint';
+
 export type ReceiptJobStatus = 'pending' | 'processing' | 'succeeded' | 'failed';
 
 export type AttachmentStorageState = 'hot_local' | 'synced' | 'cold_drive_only';
@@ -94,11 +96,32 @@ export interface Transaction {
   /** Strictly positive integer Vietnamese Dong (VND). */
   amountVnd: number;
   merchantOrCounterparty: string;
+  counterpartyBank?: string;
+  counterpartyAccount?: string;
+  suggestionSource?: SuggestionSource;
   note: string;
   occurredAt: string;
   attachmentId?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CounterpartyRule {
+  id: string;
+  userId: string;
+  type: TransactionType;
+  counterpartyBank?: string;
+  counterpartyAccount: string;
+  categoryId?: string;
+  preferredMerchant?: string;
+  hitCount: number;
+  lastUsedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CounterpartyRuleLookupResponse {
+  rule: CounterpartyRule | null;
 }
 
 export interface ReceiptJob {
@@ -118,6 +141,8 @@ export interface ReceiptExtractionResult {
   amount_vnd: number;
   category_hint: string;
   merchant_or_counterparty: string;
+  counterparty_bank?: string;
+  counterparty_account?: string;
   occurred_at: string;
   note: string;
   confidence: number;

@@ -15,6 +15,7 @@ import (
 	"github.com/DucAnh28/Bill_Box/backend/internal/config"
 	"github.com/DucAnh28/Bill_Box/backend/internal/db"
 	"github.com/DucAnh28/Bill_Box/backend/internal/domain"
+	"github.com/DucAnh28/Bill_Box/backend/internal/ledger"
 	"github.com/DucAnh28/Bill_Box/backend/internal/receipt"
 	"github.com/DucAnh28/Bill_Box/backend/internal/storage"
 	"github.com/google/uuid"
@@ -250,5 +251,226 @@ func TestReceiptRepoPostgreSQLIntegration(t *testing.T) {
 	closeErr := resolved.Content.Close()
 	if readErr != nil || closeErr != nil || !bytes.Equal(gotBytes, webpPayload) {
 		t.Fatalf("cold reload payload mismatch: len=%d readErr=%v closeErr=%v", len(gotBytes), readErr, closeErr)
+	}
+}
+
+type stubCounterpartyAI struct {
+	results []domain.ReceiptExtractionResult
+	idx     int
+}
+
+func (s *stubCounterpartyAI) Extract(_ context.Context, _ []byte, _ string, _ []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error) {
+	if s.idx >= len(s.results) {
+		return domain.ReceiptExtractionResult{}, nil, domain.ErrAIExtractionFailed
+	}
+	res := s.results[s.idx]
+	s.idx++
+	raw, _ := json.Marshal(res)
+	return res, json.RawMessage(raw), nil
+}
+
+func TestCounterpartyMemoryEndToEndPostgreSQL(t *testing.T) {
+	dsn := strings.TrimSpace(os.Getenv("DATABASE_URL"))
+	if dsn == "" {
+		t.Skip("skipping DB integration test: DATABASE_URL is empty")
+	}
+
+	schema := strings.TrimSpace(os.Getenv("DB_SCHEMA"))
+	if schema == "" {
+		schema = "billbox_test"
+	}
+	if schema == "billbox_prod" {
+		t.Fatalf("refusing to execute integration test against DB_SCHEMA=billbox_prod")
+	}
+
+	cfg := config.Config{
+		DatabaseURL:      dsn,
+		DBSchema:         schema,
+		DBSimpleProtocol: true,
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	store, err := db.Open(ctx, cfg)
+	if err != nil {
+		t.Fatalf("db.Open(%s): %v", schema, err)
+	}
+	defer store.Close()
+
+	authRepo := db.NewAuthRepo(store)
+	ledgerRepo := db.NewLedgerRepo(store)
+	receiptRepo := db.NewReceiptRepo(store)
+	ledgerSvc := ledger.NewService(ledgerRepo)
+
+	suffix := uuid.NewString()[:8]
+	emailA := "cpmem-a-" + suffix + "@example.com"
+	emailB := "cpmem-b-" + suffix + "@example.com"
+	pwHash, _ := auth.HashPasswordWithCost("MemoryPass123!", bcrypt.MinCost)
+
+	t.Cleanup(func() {
+		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cleanCancel()
+		_, _ = store.Pool.Exec(cleanCtx, `DELETE FROM users WHERE LOWER(email) IN ($1, $2)`, emailA, emailB)
+	})
+
+	userA, err := authRepo.CreateUserWithDefaultCategories(ctx, uuid.New(), emailA, "Memory User A", pwHash, domain.RoleMember, domain.DefaultCategories())
+	if err != nil {
+		t.Fatalf("create userA: %v", err)
+	}
+	userB, err := authRepo.CreateUserWithDefaultCategories(ctx, uuid.New(), emailB, "Memory User B", pwHash, domain.RoleMember, domain.DefaultCategories())
+	if err != nil {
+		t.Fatalf("create userB: %v", err)
+	}
+
+	expenseType := domain.TransactionTypeExpense
+	catsA, err := ledgerSvc.ListCategories(ctx, userA.ID, &expenseType)
+	if err != nil || len(catsA) < 2 {
+		t.Fatalf("expected >= 2 default expense categories for userA, got %d err=%v", len(catsA), err)
+	}
+	cat1 := catsA[0]
+	cat2 := catsA[1]
+
+	localStore := storage.NewLocalFileStore(t.TempDir())
+	drive := &stubIntegrationDrive{blobs: make(map[string][]byte)}
+	receiptSvc := receipt.NewService(receiptRepo, localStore, drive)
+
+	aiStub := &stubCounterpartyAI{
+		results: []domain.ReceiptExtractionResult{
+			// Month 2 (User A): bank omitted, raw holder name, no helpful category hint.
+			{
+				Type:                   domain.TransactionTypeExpense,
+				AmountVND:              3500000,
+				CategoryHint:           "Khác",
+				MerchantOrCounterparty: "NGUYEN VAN A",
+				CounterpartyBank:       "",
+				CounterpartyAccount:    "1903 6868 1234 56",
+				OccurredAt:             "2026-12-10T09:00:00+07:00",
+				Note:                   "Chuyen khoan",
+				Confidence:             0.95,
+			},
+			// Month 3 (User A): same account after user edited Month 2 category/name.
+			{
+				Type:                   domain.TransactionTypeExpense,
+				AmountVND:              4000000,
+				CategoryHint:           "",
+				MerchantOrCounterparty: "NGUYEN VAN A",
+				CounterpartyBank:       "Techcombank",
+				CounterpartyAccount:    "19036868123456",
+				OccurredAt:             "2026-12-10T10:00:00+07:00",
+				Note:                   "CK tiep",
+				Confidence:             0.95,
+			},
+			// Cross-tenant (User B): same TCB account must NOT see User A's rule.
+			{
+				Type:                   domain.TransactionTypeExpense,
+				AmountVND:              200000,
+				CategoryHint:           "",
+				MerchantOrCounterparty: "NGUYEN VAN A",
+				CounterpartyBank:       "TCB",
+				CounterpartyAccount:    "19036868123456",
+				OccurredAt:             "2026-12-10T11:00:00+07:00",
+				Note:                   "CK B",
+				Confidence:             0.92,
+			},
+		},
+	}
+	worker := receipt.NewWorker(receiptRepo, localStore, drive, aiStub, receipt.WithWorkerLogger(func(string, ...any) {}))
+
+	// Month 1: User A records and confirms transfer to Techcombank 19036868123456 under cat1 + "Tiền phòng trọ".
+	month1Tx, err := ledgerSvc.CreateTransaction(ctx, userA.ID, ledger.CreateTransactionInput{
+		Type:                   domain.TransactionTypeExpense,
+		AmountVND:              3500000,
+		CategoryID:             &cat1.ID,
+		MerchantOrCounterparty: "Tiền phòng trọ",
+		CounterpartyBank:       "Techcombank",
+		CounterpartyAccount:    "1903 6868 1234 56",
+		OccurredAt:             time.Date(2026, 11, 10, 2, 0, 0, 0, time.UTC),
+		Status:                 domain.TransactionStatusConfirmed,
+	})
+	if err != nil {
+		t.Fatalf("CreateTransaction Month 1: %v", err)
+	}
+	if month1Tx.CounterpartyBank != "TCB" || month1Tx.CounterpartyAccount != "19036868123456" {
+		t.Fatalf("unexpected normalized bank/account on Month 1 tx: %+v", month1Tx)
+	}
+
+	webpPayload := []byte{'R', 'I', 'F', 'F', 0x10, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' ', 0x04, 0x00, 0x00, 0x00}
+	processUpload := func(uid domain.UserID) domain.Transaction {
+		up, err := receiptSvc.UploadReceipt(ctx, uid, "ck.webp", "image/webp", webpPayload)
+		if err != nil {
+			t.Fatalf("UploadReceipt: %v", err)
+		}
+		for i := 0; i < 15; i++ {
+			j, err := receiptSvc.GetJob(ctx, uid, up.Job.ID)
+			if err != nil {
+				t.Fatalf("GetJob: %v", err)
+			}
+			if j.Status == domain.ReceiptJobStatusSucceeded && j.TransactionID != nil {
+				tx, err := ledgerRepo.GetTransaction(ctx, uid, *j.TransactionID)
+				if err != nil {
+					t.Fatalf("GetTransaction: %v", err)
+				}
+				return tx
+			}
+			ok, err := worker.ProcessNext(ctx)
+			if err != nil {
+				t.Fatalf("ProcessNext: %v", err)
+			}
+			if !ok {
+				break
+			}
+		}
+		t.Fatalf("job %s did not finish in time", up.Job.ID)
+		return domain.Transaction{}
+	}
+
+	// Month 2 draft_ai inherits cat1 + "Tiền phòng trọ" + full bank/account.
+	month2Draft := processUpload(userA.ID)
+	if month2Draft.CategoryID == nil || *month2Draft.CategoryID != cat1.ID ||
+		month2Draft.MerchantOrCounterparty != "Tiền phòng trọ" ||
+		month2Draft.CounterpartyBank != "TCB" ||
+		month2Draft.CounterpartyAccount != "19036868123456" ||
+		month2Draft.SuggestionSource != domain.SuggestionSourceAccountMemory {
+		t.Fatalf("Month 2 draft did not inherit Option B memory cleanly: %+v", month2Draft)
+	}
+
+	// User edits Month 2 draft on confirmation -> most recent edit MUST win for future months.
+	confirmed := domain.TransactionStatusConfirmed
+	newName := "Tiền cọc đồ nội thất"
+	if _, err := ledgerSvc.UpdateTransaction(ctx, userA.ID, month2Draft.ID, ledger.UpdateTransactionInput{
+		Status:                 &confirmed,
+		CategoryIDSet:          true,
+		CategoryID:             &cat2.ID,
+		MerchantOrCounterparty: &newName,
+	}); err != nil {
+		t.Fatalf("confirm + edit Month 2 failed: %v", err)
+	}
+
+	// Month 3 draft_ai inherits latest edit (cat2 + "Tiền cọc đồ nội thất").
+	month3Draft := processUpload(userA.ID)
+	if month3Draft.CategoryID == nil || *month3Draft.CategoryID != cat2.ID ||
+		month3Draft.MerchantOrCounterparty != "Tiền cọc đồ nội thất" ||
+		month3Draft.SuggestionSource != domain.SuggestionSourceAccountMemory {
+		t.Fatalf("Month 3 draft did not inherit latest edited rule (recency-first): %+v", month3Draft)
+	}
+
+	// User B uploading to identical TCB 19036868123456 must receive ZERO leak from User A.
+	userBDraft := processUpload(userB.ID)
+	if userBDraft.MerchantOrCounterparty != "NGUYEN VAN A" || userBDraft.SuggestionSource == domain.SuggestionSourceAccountMemory {
+		t.Fatalf("User B leaked User A counterparty rule: %+v", userBDraft)
+	}
+
+	// Full account number search returns User A's transfers and zero from User B.
+	searchA, err := ledgerSvc.ListTransactions(ctx, userA.ID, ledger.TransactionFilter{Query: "19036868123456"})
+	if err != nil || len(searchA.Transactions) != 3 {
+		t.Fatalf("expected 3 transactions for User A matching 19036868123456, got %d err=%v", len(searchA.Transactions), err)
+	}
+	if _, err := ledgerSvc.LookupCounterpartyRule(ctx, userB.ID, domain.TransactionTypeExpense, "TCB", "19036868123456"); err != nil {
+		t.Fatalf("LookupCounterpartyRule userB error: %v", err)
+	} else {
+		ruleB, err := ledgerSvc.LookupCounterpartyRule(ctx, userB.ID, domain.TransactionTypeExpense, "TCB", "19036868123456")
+		if err != nil || ruleB != nil {
+			t.Fatalf("expected nil rule for User B, got %+v err=%v", ruleB, err)
+		}
 	}
 }
