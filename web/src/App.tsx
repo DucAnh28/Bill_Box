@@ -9,6 +9,12 @@ import {
   setStoredToken,
   setUnauthorizedHandler,
 } from './lib/api';
+import {
+  captureReceiptWithCamera,
+  initMobileApiBaseUrl,
+  isNativeAndroid,
+  registerShareIntentListener,
+} from './lib/mobile';
 import { AppShell, type NavTab, type ToastNotice } from './components/AppShell';
 import { PiggyBi } from './components/PiggyBi';
 import { AuthPage } from './pages/AuthPage';
@@ -54,6 +60,10 @@ function parseInviteRoute(): InviteRouteInfo {
 }
 
 export default function App() {
+  const [nativeAndroid] = useState<boolean>(() => {
+    initMobileApiBaseUrl();
+    return isNativeAndroid();
+  });
   const [inviteRoute] = useState<InviteRouteInfo>(() => parseInviteRoute());
   const [booting, setBooting] = useState<boolean>(() => !inviteRoute.isInviteRoute && Boolean(getStoredToken()));
   const [user, setUser] = useState<User | null>(null);
@@ -65,8 +75,11 @@ export default function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [pendingLedgerTxId, setPendingLedgerTxId] = useState<string | undefined>(undefined);
   const [incomingReceiptFile, setIncomingReceiptFile] = useState<File | null>(null);
+  const [pendingSharedFile, setPendingSharedFile] = useState<File | null>(null);
   const [notice, setNotice] = useState<ToastNotice | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
+  const userRef = useRef<User | null>(null);
+  userRef.current = user;
 
   const showNotice = useCallback((kind: ToastNotice['kind'], text: string) => {
     setNotice({ kind, text });
@@ -189,18 +202,27 @@ export default function App() {
     return () => controller.abort();
   }, [user]);
 
-  const handleAuthenticated = useCallback((session: AuthResponse) => {
-    setStoredToken(session.token);
-    setUser(session.user);
-    setSessionNotice(null);
-    setActiveTab('overview');
-    if (
-      window.location.pathname.toLowerCase().includes('/accept-invite') ||
-      window.location.hash.toLowerCase().includes('accept-invite')
-    ) {
-      window.history.replaceState(null, '', '/');
-    }
-  }, []);
+  const handleAuthenticated = useCallback(
+    (session: AuthResponse) => {
+      setStoredToken(session.token);
+      setUser(session.user);
+      setSessionNotice(null);
+      if (pendingSharedFile) {
+        setIncomingReceiptFile(pendingSharedFile);
+        setPendingSharedFile(null);
+        setActiveTab('receipts');
+      } else {
+        setActiveTab('overview');
+      }
+      if (
+        window.location.pathname.toLowerCase().includes('/accept-invite') ||
+        window.location.hash.toLowerCase().includes('accept-invite')
+      ) {
+        window.history.replaceState(null, '', '/');
+      }
+    },
+    [pendingSharedFile],
+  );
 
   const handleLogout = useCallback(() => {
     resetToLoggedOut('Bạn đã đăng xuất khỏi BillBox.');
@@ -227,6 +249,37 @@ export default function App() {
   const handleClearIncomingReceiptFile = useCallback(() => {
     setIncomingReceiptFile(null);
   }, []);
+
+  // Deliver queued Android shared receipt once session finishes restoring or logging in.
+  useEffect(() => {
+    if (!user || !pendingSharedFile) return;
+    setIncomingReceiptFile(pendingSharedFile);
+    setPendingSharedFile(null);
+    setActiveTab('receipts');
+  }, [user, pendingSharedFile]);
+
+  // Native Android ACTION_SEND Share Target listener (cold start + warm onNewIntent).
+  useEffect(() => {
+    return registerShareIntentListener(
+      (file) => {
+        if (userRef.current) {
+          handleIncomingReceiptFile(file);
+        } else {
+          setPendingSharedFile(file);
+          setSessionNotice(
+            'Đã nhận ảnh hóa đơn từ chia sẻ. Hãy đăng nhập để Bi tự động gửi lên hàng đợi AI.',
+          );
+        }
+      },
+      (errorMsg) => {
+        if (userRef.current) {
+          showNotice('error', errorMsg);
+        } else {
+          setSessionNotice(errorMsg);
+        }
+      },
+    );
+  }, [handleIncomingReceiptFile, showNotice]);
 
   // Bridge seam for Phase 4 Android Share Target / native camera capture events.
   useEffect(() => {
@@ -263,6 +316,7 @@ export default function App() {
         initialInviteToken={inviteRoute.token}
         sessionNotice={sessionNotice}
         health={health}
+        onHealthUpdate={setHealth}
         onAuthenticated={handleAuthenticated}
       />
     );
@@ -299,6 +353,7 @@ export default function App() {
           onOpenLedger={() => setActiveTab('ledger')}
           incomingFile={incomingReceiptFile}
           onClearIncomingFile={handleClearIncomingReceiptFile}
+          onRequestCameraCapture={nativeAndroid ? captureReceiptWithCamera : undefined}
         />
       )}
 

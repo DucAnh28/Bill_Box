@@ -7,6 +7,12 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: 'https',
   },
+  plugins: {
+    LocalNotifications: {
+      smallIcon: 'ic_stat_billbox',
+      iconColor: '#C23C26',
+    },
+  },
 };
 
 export default config;

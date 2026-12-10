@@ -1,0 +1,277 @@
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
+import { LocalNotifications } from '@capacitor/local-notifications';
+import { getApiBaseUrl, setApiBaseUrl } from './api';
+
+export const DEFAULT_NATIVE_API_BASE_URL = 'https://billbox.ducanhdev2k.dpdns.org';
+export const USB_DEBUG_API_BASE_URL = 'http://127.0.0.1:8095';
+
+const DAILY_REMINDER_STORAGE_KEY = 'billbox_daily_reminder';
+const DAILY_REMINDER_NOTIFICATION_ID = 7001;
+
+export interface DailyReminderSettings {
+  enabled: boolean;
+  hour: number;
+  minute: number;
+}
+
+export interface SaveDailyReminderResult {
+  settings: DailyReminderSettings;
+  permissionDenied?: boolean;
+  nativeScheduled: boolean;
+}
+
+interface ShareIntentPayload {
+  hasFile?: boolean;
+  base64?: string;
+  mimeType?: string;
+  fileName?: string;
+  error?: string;
+}
+
+interface ShareIntentPluginInterface {
+  getPendingShare(): Promise<ShareIntentPayload>;
+  addListener(
+    eventName: 'shareReceived',
+    listenerFunc: (payload: ShareIntentPayload) => void,
+  ): Promise<PluginListenerHandle>;
+}
+
+const ShareIntent = registerPlugin<ShareIntentPluginInterface>('ShareIntent');
+
+export function isNativeAndroid(): boolean {
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+}
+
+/**
+ * Ensures the Android native client defaults to the HomeServer HTTPS URL
+ * on first launch without overwriting any user-configured URL (e.g. adb reverse or LAN IP).
+ */
+export function initMobileApiBaseUrl(): void {
+  if (!isNativeAndroid()) return;
+  if (!getApiBaseUrl()) {
+    setApiBaseUrl(DEFAULT_NATIVE_API_BASE_URL);
+  }
+}
+
+function decodeBase64ToFile(base64: string, mimeType: string, fileName: string): File {
+  const cleanBase64 = base64.replace(/\s+/g, '');
+  const binary = window.atob(cleanBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const safeMime = mimeType && mimeType.startsWith('image/') ? mimeType : 'image/jpeg';
+  const safeName = fileName.trim() || 'shared-receipt.jpg';
+  return new File([bytes], safeName, { type: safeMime, lastModified: Date.now() });
+}
+
+function dataUrlToFile(dataUrl: string, fallbackFormat = 'jpeg'): File {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx < 0) {
+    throw new Error('Dữ liệu ảnh chụp từ máy ảnh không hợp lệ.');
+  }
+  const header = dataUrl.slice(0, commaIdx);
+  const base64 = dataUrl.slice(commaIdx + 1);
+  const mimeMatch = header.match(/^data:([^;]+);base64$/i);
+  const mimeType = mimeMatch?.[1] || `image/${fallbackFormat === 'jpg' ? 'jpeg' : fallbackFormat}`;
+  const ext = mimeType.includes('png') ? 'png' : mimeType.includes('webp') ? 'webp' : 'jpg';
+  return decodeBase64ToFile(base64, mimeType, `camera-receipt-${Date.now()}.${ext}`);
+}
+
+/**
+ * Listens for Android ACTION_SEND image/* share intents (both cold-start pending shares
+ * and warm-start onNewIntent events). Safely returns a no-op cleanup on regular Web.
+ */
+export function registerShareIntentListener(
+  onFile: (file: File) => void,
+  onError?: (message: string) => void,
+): () => void {
+  if (!isNativeAndroid()) {
+    return () => {};
+  }
+
+  let disposed = false;
+  let listenerHandle: PluginListenerHandle | null = null;
+
+  const handlePayload = (payload: ShareIntentPayload | null | undefined) => {
+    if (disposed || !payload) return;
+    if (payload.error) {
+      onError?.(payload.error);
+      return;
+    }
+    if (!payload.hasFile || !payload.base64) return;
+    try {
+      const file = decodeBase64ToFile(
+        payload.base64,
+        payload.mimeType || 'image/jpeg',
+        payload.fileName || 'shared-receipt.jpg',
+      );
+      onFile(file);
+    } catch {
+      onError?.('Không thể giải mã ảnh biên lai được chia sẻ.');
+    }
+  };
+
+  void ShareIntent.addListener('shareReceived', handlePayload)
+    .then((handle) => {
+      if (disposed) {
+        void handle.remove();
+      } else {
+        listenerHandle = handle;
+      }
+    })
+    .catch(() => {
+      // Ignore if plugin is unavailable in non-native preview environments.
+    });
+
+  void ShareIntent.getPendingShare()
+    .then(handlePayload)
+    .catch(() => {
+      // Ignore transient startup read failures.
+    });
+
+  return () => {
+    disposed = true;
+    if (listenerHandle) {
+      void listenerHandle.remove();
+      listenerHandle = null;
+    }
+  };
+}
+
+function isCameraCancelledError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const msg = err.message.toLowerCase();
+  return (
+    msg.includes('cancel') ||
+    msg.includes('no image picked') ||
+    msg.includes('user denied') === false && msg.includes('aborted')
+  );
+}
+
+/**
+ * Captures a paper receipt using the native device camera via @capacitor/camera.
+ * Returns null gently if the user cancels the camera screen.
+ */
+export async function captureReceiptWithCamera(): Promise<File | null> {
+  if (!isNativeAndroid()) {
+    return null;
+  }
+
+  try {
+    const photo = await Camera.getPhoto({
+      source: CameraSource.Camera,
+      resultType: CameraResultType.DataUrl,
+      quality: 85,
+      width: 1600,
+      correctOrientation: true,
+    });
+    if (!photo.dataUrl) {
+      return null;
+    }
+    return dataUrlToFile(photo.dataUrl, photo.format || 'jpeg');
+  } catch (err) {
+    if (isCameraCancelledError(err)) {
+      return null;
+    }
+    throw new Error('Không thể mở máy ảnh để chụp hóa đơn. Hãy kiểm tra quyền Camera cho BillBox.');
+  }
+}
+
+function clampInt(value: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+export function getReminderSettings(): DailyReminderSettings {
+  const defaults: DailyReminderSettings = { enabled: false, hour: 21, minute: 0 };
+  try {
+    const raw = window.localStorage.getItem(DAILY_REMINDER_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<DailyReminderSettings>;
+    return {
+      enabled: Boolean(parsed.enabled),
+      hour: clampInt(Number(parsed.hour), 0, 23, 21),
+      minute: clampInt(Number(parsed.minute), 0, 59, 0),
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function persistReminderSettings(settings: DailyReminderSettings): void {
+  try {
+    window.localStorage.setItem(DAILY_REMINDER_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage quota / private-mode restrictions.
+  }
+}
+
+export async function saveDailyReminder(
+  enabled: boolean,
+  hour: number,
+  minute: number,
+): Promise<SaveDailyReminderResult> {
+  const safeHour = clampInt(hour, 0, 23, 21);
+  const safeMinute = clampInt(minute, 0, 59, 0);
+  const nextSettings: DailyReminderSettings = {
+    enabled,
+    hour: safeHour,
+    minute: safeMinute,
+  };
+
+  if (!Capacitor.isNativePlatform()) {
+    persistReminderSettings(nextSettings);
+    return { settings: nextSettings, nativeScheduled: false };
+  }
+
+  try {
+    await LocalNotifications.cancel({
+      notifications: [{ id: DAILY_REMINDER_NOTIFICATION_ID }],
+    });
+  } catch {
+    // Ignore cancel errors when no prior reminder was scheduled.
+  }
+
+  if (!enabled) {
+    persistReminderSettings(nextSettings);
+    return { settings: nextSettings, nativeScheduled: true };
+  }
+
+  const perm = await LocalNotifications.requestPermissions();
+  if (perm.display !== 'granted') {
+    const disabledSettings: DailyReminderSettings = {
+      enabled: false,
+      hour: safeHour,
+      minute: safeMinute,
+    };
+    persistReminderSettings(disabledSettings);
+    return {
+      settings: disabledSettings,
+      permissionDenied: true,
+      nativeScheduled: false,
+    };
+  }
+
+  await LocalNotifications.schedule({
+    notifications: [
+      {
+        id: DAILY_REMINDER_NOTIFICATION_ID,
+        title: 'BillBox nhắc nhẹ bạn',
+        body: 'Nhớ ghi lại hoặc chụp ảnh hóa đơn chi tiêu hôm nay cùng Bi nhé!',
+        smallIcon: 'ic_stat_billbox',
+        iconColor: '#C23C26',
+        autoCancel: true,
+        schedule: {
+          on: { hour: safeHour, minute: safeMinute },
+          every: 'day',
+          allowWhileIdle: true,
+        },
+      },
+    ],
+  });
+
+  persistReminderSettings(nextSettings);
+  return { settings: nextSettings, nativeScheduled: true };
+}
