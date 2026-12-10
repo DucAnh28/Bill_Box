@@ -1,0 +1,61 @@
+name: BillBox CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check shell scripts syntax and LF line endings
+        run: |
+          python3 -c '
+          import glob, sys
+          bad = [p for p in sorted(glob.glob("scripts/*.sh")) if b"\r\n" in open(p, "rb").read()]
+          if bad:
+              print("CRLF detected in shell scripts:", bad)
+              sys.exit(1)
+          '
+          bash -n scripts/*.sh
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: '9'
+
+      - name: Verify commit text encoding (UTF-8)
+        run: node scripts/check-text-encoding.mjs --commit HEAD
+
+      - name: Install, typecheck, and build web client
+        run: |
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web run typecheck
+          pnpm --dir web run build
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Vet, test, and build pure-Go backend
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          go -C backend vet ./...
+          go -C backend test -v ./...
+          go -C backend build ./cmd/billbox
+          rm -f backend/billbox

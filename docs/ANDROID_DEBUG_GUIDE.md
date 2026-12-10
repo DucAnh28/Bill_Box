@@ -66,3 +66,22 @@ The Capacitor WebView loads bundled static assets from `web/dist/` and talks to 
 | **USB Port Forward (`adb reverse`)** | `http://127.0.0.1:8095` | After running `adb reverse tcp:8095 tcp:8095` over USB cable. |
 
 For local HTTP testing against a non-HTTPS LAN endpoint during debug builds, configure Android network security only in the debug build variant — keep production builds strictly HTTPS.
+
+---
+
+## 5. Publishing Updates & In-App Self-Updater
+
+BillBox Android checks `GET /api/v1/app/version` silently on startup and inside **Cài đặt -> Cập nhật ứng dụng**. The backend resolves the latest APK from:
+1. Runtime overrides (`ANDROID_LATEST_VERSION_CODE`, `ANDROID_LATEST_VERSION_NAME`, `ANDROID_APK_DOWNLOAD_URL`, `ANDROID_RELEASE_NOTES`), or
+2. Latest non-draft GitHub Release in `ANDROID_GITHUB_REPO` (default `DucAnh28/Bill_Box`, cached 10 minutes), reading `VersionCode: <n>` from release notes or computing `Major*10000 + Minor*100 + Patch` from tag `vX.Y.Z`.
+
+Build a versioned APK and optionally create a GitHub Release from the **Windows Laptop**:
+
+```powershell
+# Build local versioned APK only
+.\scripts\publish-apk-release.ps1 -VersionName 1.1.0 -Notes "Tự động gợi ý danh mục theo STK"
+
+# Build and publish GitHub Release v1.1.0 so HomeServer & phones auto-detect it
+.\scripts\publish-apk-release.ps1 -VersionName 1.1.0 -Notes "Tự động gợi ý danh mục theo STK" -Publish
+```
+

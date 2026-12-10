@@ -38,6 +38,13 @@ type Config struct {
 	SMTPUser string
 	SMTPPass string
 	SMTPFrom string
+
+	AndroidLatestVersionCode int
+	AndroidLatestVersionName string
+	AndroidAPKDownloadURL    string
+	AndroidReleaseNotes      string
+	AndroidGitHubRepo        string
+	AndroidGitHubToken       string
 }
 
 // ValidateSchemaName verifies that a PostgreSQL schema identifier is strictly safe
@@ -67,9 +74,14 @@ func Load() (Config, error) {
 		GogBin:           envOrDefault("GOG_BIN", "gog"),
 		GDriveRootFolder: envOrDefault("GDRIVE_ROOT_FOLDER", "BillBox"),
 		SMTPHost:         strings.TrimSpace(os.Getenv("SMTP_HOST")),
-		SMTPUser:         strings.TrimSpace(os.Getenv("SMTP_USER")),
-		SMTPPass:         strings.TrimSpace(os.Getenv("SMTP_PASS")),
-		SMTPFrom:         strings.TrimSpace(os.Getenv("SMTP_FROM")),
+		SMTPUser:                 strings.TrimSpace(os.Getenv("SMTP_USER")),
+		SMTPPass:                 strings.TrimSpace(os.Getenv("SMTP_PASS")),
+		SMTPFrom:                 strings.TrimSpace(os.Getenv("SMTP_FROM")),
+		AndroidLatestVersionName: strings.TrimSpace(os.Getenv("ANDROID_LATEST_VERSION_NAME")),
+		AndroidAPKDownloadURL:    strings.TrimSpace(os.Getenv("ANDROID_APK_DOWNLOAD_URL")),
+		AndroidReleaseNotes:      strings.TrimSpace(os.Getenv("ANDROID_RELEASE_NOTES")),
+		AndroidGitHubRepo:        envOrDefault("ANDROID_GITHUB_REPO", "DucAnh28/Bill_Box"),
+		AndroidGitHubToken:       strings.TrimSpace(os.Getenv("ANDROID_GITHUB_TOKEN")),
 	}
 
 	if err := ValidateSchemaName(cfg.DBSchema); err != nil {
@@ -105,6 +117,15 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.SMTPPort = smtpPort
+
+	androidVersionCode, err := envIntOrDefault("ANDROID_LATEST_VERSION_CODE", 0)
+	if err != nil {
+		return Config{}, err
+	}
+	if androidVersionCode < 0 {
+		return Config{}, fmt.Errorf("ANDROID_LATEST_VERSION_CODE must be non-negative, got %d", androidVersionCode)
+	}
+	cfg.AndroidLatestVersionCode = androidVersionCode
 
 	return cfg, nil
 }

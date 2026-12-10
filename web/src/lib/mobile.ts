@@ -1,7 +1,8 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { getApiBaseUrl, setApiBaseUrl } from './api';
+import { getApiBaseUrl, getAppVersion, setApiBaseUrl } from './api';
+import type { AppVersionResponse } from '../types/api';
 
 export const DEFAULT_NATIVE_API_BASE_URL = 'https://billbox.ducanhdev2k.dpdns.org';
 export const USB_DEBUG_API_BASE_URL = 'http://127.0.0.1:8095';
@@ -38,6 +39,41 @@ interface ShareIntentPluginInterface {
 }
 
 const ShareIntent = registerPlugin<ShareIntentPluginInterface>('ShareIntent');
+
+export interface InstalledAppInfo {
+  packageName: string;
+  versionName: string;
+  versionCode: number;
+}
+
+export interface AppUpdateProgress {
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+}
+
+export interface AppUpdateCheckResult {
+  nativeAndroid: boolean;
+  installed: InstalledAppInfo | null;
+  remote: AppVersionResponse;
+  hasUpdate: boolean;
+}
+
+export interface InstallUpdateResult {
+  status: 'installer_launched' | 'permission_required' | string;
+  filePath?: string;
+}
+
+interface AppUpdatePluginInterface {
+  getAppInfo(): Promise<InstalledAppInfo>;
+  downloadAndInstall(options: { downloadUrl: string }): Promise<InstallUpdateResult>;
+  addListener(
+    eventName: 'downloadProgress',
+    listenerFunc: (progress: AppUpdateProgress) => void,
+  ): Promise<PluginListenerHandle>;
+}
+
+const AppUpdate = registerPlugin<AppUpdatePluginInterface>('AppUpdate');
 
 export function isNativeAndroid(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
@@ -274,4 +310,58 @@ export async function saveDailyReminder(
 
   persistReminderSettings(nextSettings);
   return { settings: nextSettings, nativeScheduled: true };
+}
+
+export async function getInstalledAppInfo(): Promise<InstalledAppInfo | null> {
+  if (!isNativeAndroid()) return null;
+  try {
+    return await AppUpdate.getAppInfo();
+  } catch {
+    return null;
+  }
+}
+
+export async function checkForAppUpdate(signal?: AbortSignal): Promise<AppUpdateCheckResult> {
+  const native = isNativeAndroid();
+  const [installed, remote] = await Promise.all([
+    native ? getInstalledAppInfo() : Promise.resolve(null),
+    getAppVersion(signal),
+  ]);
+
+  const hasRemoteRelease =
+    remote.latestVersionCode > 0 && Boolean(remote.downloadUrl && remote.downloadUrl.trim());
+  const hasUpdate = Boolean(
+    native &&
+      installed &&
+      hasRemoteRelease &&
+      remote.latestVersionCode > installed.versionCode,
+  );
+
+  return {
+    nativeAndroid: native,
+    installed,
+    remote,
+    hasUpdate,
+  };
+}
+
+export async function installAndroidAppUpdate(
+  downloadUrl: string,
+  onProgress?: (progress: AppUpdateProgress) => void,
+): Promise<InstallUpdateResult> {
+  if (!isNativeAndroid()) {
+    throw new Error('Cài đặt APK trực tiếp chỉ hỗ trợ trên ứng dụng Android.');
+  }
+
+  let listener: PluginListenerHandle | null = null;
+  if (onProgress) {
+    listener = await AppUpdate.addListener('downloadProgress', onProgress);
+  }
+  try {
+    return await AppUpdate.downloadAndInstall({ downloadUrl });
+  } finally {
+    if (listener) {
+      await listener.remove().catch(() => {});
+    }
+  }
 }
