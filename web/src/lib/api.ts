@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import type {
   AdminInviteResponse,
   AdminInvitesResponse,
@@ -72,20 +73,34 @@ export function clearStoredToken(): void {
   }
 }
 
+export const DEFAULT_NATIVE_API_BASE_URL = 'https://billbox.ducanhdev2k.dpdns.org';
+export const USB_DEBUG_API_BASE_URL = 'http://127.0.0.1:8095';
+
+export function isNativeAndroid(): boolean {
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+}
+
+export function canConfigureServer(): boolean {
+  return isNativeAndroid() && Capacitor.DEBUG === true;
+}
+
 function normalizeBaseUrl(url: string): string {
   return url.trim().replace(/\/+$/, '');
 }
 
 export function getApiBaseUrl(): string {
+  if (!isNativeAndroid()) return '';
+  if (!canConfigureServer()) return DEFAULT_NATIVE_API_BASE_URL;
   try {
     const raw = window.localStorage.getItem(API_BASE_URL_STORAGE_KEY);
-    return raw ? normalizeBaseUrl(raw) : '';
+    return normalizeBaseUrl(raw ?? '') || DEFAULT_NATIVE_API_BASE_URL;
   } catch {
-    return '';
+    return DEFAULT_NATIVE_API_BASE_URL;
   }
 }
 
 export function setApiBaseUrl(url: string): void {
+  if (!canConfigureServer()) return;
   const normalized = normalizeBaseUrl(url);
   try {
     if (!normalized) {

@@ -18,6 +18,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
 $env:CGO_ENABLED = '0'
+if ($Mode -in @('backend', 'both')) {
+    $uploadDir = if ($env:UPLOAD_DIR) { $env:UPLOAD_DIR } else { 'data\uploads' }
+    if (-not [IO.Path]::IsPathRooted($uploadDir)) {
+        $env:UPLOAD_DIR = [IO.Path]::GetFullPath((Join-Path $RepoRoot $uploadDir))
+    }
+}
 
 function Sync-WebDistToEmbed {
     Write-Host '[BillBox] Building web SPA via pnpm.cmd...' -ForegroundColor Cyan

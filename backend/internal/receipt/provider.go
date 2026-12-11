@@ -203,6 +203,7 @@ func (p *NineRouterProvider) Extract(
 
 	reqPayload := map[string]any{
 		"model":       p.Model,
+		"stream":      false,
 		"temperature": 0,
 		"messages": []map[string]any{
 			{

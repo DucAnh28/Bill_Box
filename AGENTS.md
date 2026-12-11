@@ -17,6 +17,15 @@ BillBox is developed and operated across two strictly separated machines. Respec
 
 ---
 
+### Backend Run and Debug in OpenIDEA (Windows laptop)
+
+Start the test backend from the **Bill_Box** project in OpenIDEA through its MCP so the user can follow the logs in **Run** or inspect breakpoints in **Debug**. If OpenIDEA tools are missing from the agent's tool list, connect the MCP client using `D:\Download\OpenIDEA\openidea.exe --mcp-stdio --project D:\Workspace\PersonalProject\Bill_Box`. Check `get_workspace_roots` before launching.
+
+- **Run** — Use `run_command` for a visible Run tab. The existing S23+ test run is named `_agent_BillBox-S23-Test` and uses laptop port `18100`. Check its status before starting another instance.
+- **Debug** — Use `xdebug_get_debugger_status` to reuse the active session, or launch **BillBox Backend (debug)** with `xdebug_start_debugger_session`. If the local configuration is missing, create a Go configuration with the Delve adapter, working directory `backend`, command `go run ./cmd/billbox`, and the repository-root `.env` as its env file. Set `CGO_ENABLED=0`, `DB_SCHEMA=billbox_test`, and `PORT=18101`. OpenIDEA stores this configuration in the git-ignored `.openidea/run.local.toml`.
+- **S23+** — Keep the app's USB API URL at `http://127.0.0.1:8095`. For Debug use `adb -s <serial> reverse tcp:8095 tcp:18101`; for the Run tab use laptop port `18100`. Get the serial with `adb devices -l` and verify the route from the phone with `adb -s <serial> shell curl -fsS http://127.0.0.1:8095/api/v1/health`. While the debugger is running, expect `dbSchema=billbox_test` and `dbConnected=true`.
+- **Receipt upload breakpoint** — Before starting Debug, set a breakpoint on the `receiptSvc.UploadReceipt(...)` call in `backend/internal/httpapi/receipt_handlers.go`. After switching ports, reopen the app to start a fresh connection, then upload the image from the phone. Confirm the stop with `xdebug_control_session` (`WAIT_FOR_PAUSE`). In `xdebug_get_threads`, find the goroutine named `httpapi.handleUploadReceipt.func1` and pass its current ID to `xdebug_get_stack`. When the user wants to inspect the request, leave that session paused.
+
 ## 2. Git, Commit & PR Rules
 
 Full specification: [docs/conventions/git.md](docs/conventions/git.md) and [.github/pull_request_template.md](.github/pull_request_template.md).
