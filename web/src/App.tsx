@@ -321,13 +321,13 @@ export default function App() {
 
   if (booting) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-[#FFF7EC] px-4 text-center text-[#2E1F3D]">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-[#FAF7F2] px-4 text-center text-[#3A3142]">
         <PiggyBi mood="hello" size={110} />
         <div>
-          <p className="font-display text-[20px] font-extrabold text-[#2E1F3D]">
+          <p className="font-display text-[20px] font-bold text-[#3A3142]">
             Đang mở sổ BillBox...
           </p>
-          <p className="mt-1 text-[14px] text-[#5C4A6B]">Đang xác thực phiên làm việc của bạn</p>
+          <p className="mt-1 text-[14px] text-[#6B6175]">Đang xác thực phiên làm việc của bạn</p>
         </div>
       </div>
     );

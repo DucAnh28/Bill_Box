@@ -1,63 +1,63 @@
 @import "tailwindcss";
 
 @theme {
-  --color-canvas: #FFF7EC;
-  --color-sidebar: #FFEEDE;
+  --color-canvas: #FAF7F2;
+  --color-sidebar: #F3EDE4;
   --color-surface: #FFFFFF;
-  --color-surface-muted: #FFF2E4;
-  --color-border: #F1E1D0;
-  --color-border-strong: #E3C9AE;
-  --color-ink: #2E1F3D;
-  --color-ink-2: #44335A;
-  --color-muted: #5C4A6B;
-  --color-peach: #FFA38B;
-  --color-accent: #C23C26;
-  --color-accent-hover: #A8301C;
-  --color-accent-soft: #FFE1D8;
-  --color-sun: #FFC94D;
-  --color-sun-edge: #D9A21F;
-  --color-income: #0D6B4A;
-  --color-income-soft: #D6F2E5;
-  --color-expense: #B8264A;
-  --color-expense-soft: #FFE1E8;
-  --color-draft: #8F4300;
-  --color-draft-soft: #FFE9B3;
-  --color-drive: #2F52C4;
-  --color-drive-soft: #E5ECFF;
-  --color-bar-expense: #7A5C9A;
+  --color-surface-muted: #F5F0E8;
+  --color-border: #EAE2D6;
+  --color-border-strong: #DDD2C3;
+  --color-ink: #3A3142;
+  --color-ink-2: #4E4557;
+  --color-muted: #6B6175;
+  --color-peach: #E9B8A6;
+  --color-accent: #B0574C;
+  --color-accent-hover: #964A40;
+  --color-accent-soft: #F6E3DC;
+  --color-sun: #F1D592;
+  --color-sun-edge: #D8BC74;
+  --color-income: #2F7559;
+  --color-income-soft: #E2F0E8;
+  --color-expense: #A8475B;
+  --color-expense-soft: #F7E6EA;
+  --color-draft: #86592A;
+  --color-draft-soft: #F5EAD4;
+  --color-drive: #45609F;
+  --color-drive-soft: #E7ECF6;
+  --color-bar-expense: #8C7AA3;
 
   --font-sans: 'Be Vietnam Pro', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-display: 'Baloo 2', 'Be Vietnam Pro', system-ui, sans-serif;
 }
 
 :root {
-  --bb-canvas: #FFF7EC;
-  --bb-sidebar: #FFEEDE;
+  --bb-canvas: #FAF7F2;
+  --bb-sidebar: #F3EDE4;
   --bb-surface: #FFFFFF;
-  --bb-surface-muted: #FFF2E4;
-  --bb-border: #F1E1D0;
-  --bb-border-strong: #E3C9AE;
-  --bb-ink: #2E1F3D;
-  --bb-ink-2: #44335A;
-  --bb-muted: #5C4A6B;
-  --bb-peach: #FFA38B;
-  --bb-accent: #C23C26;
-  --bb-accent-hover: #A8301C;
-  --bb-accent-soft: #FFE1D8;
-  --bb-sun: #FFC94D;
-  --bb-sun-edge: #D9A21F;
-  --bb-income: #0D6B4A;
-  --bb-income-soft: #D6F2E5;
-  --bb-expense: #B8264A;
-  --bb-expense-soft: #FFE1E8;
-  --bb-draft: #8F4300;
-  --bb-draft-soft: #FFE9B3;
-  --bb-drive: #2F52C4;
-  --bb-drive-soft: #E5ECFF;
-  --bb-bar-expense: #7A5C9A;
-  --bb-shadow-card: 0 5px 0 rgba(59, 42, 74, 0.06), 0 14px 26px -16px rgba(59, 42, 74, 0.28);
-  --bb-shadow-item: 0 3px 0 rgba(59, 42, 74, 0.06);
-  --bb-shadow-btn-secondary: 0 3px 0 rgba(59, 42, 74, 0.07);
+  --bb-surface-muted: #F5F0E8;
+  --bb-border: #EAE2D6;
+  --bb-border-strong: #DDD2C3;
+  --bb-ink: #3A3142;
+  --bb-ink-2: #4E4557;
+  --bb-muted: #6B6175;
+  --bb-peach: #E9B8A6;
+  --bb-accent: #B0574C;
+  --bb-accent-hover: #964A40;
+  --bb-accent-soft: #F6E3DC;
+  --bb-sun: #F1D592;
+  --bb-sun-edge: #D8BC74;
+  --bb-income: #2F7559;
+  --bb-income-soft: #E2F0E8;
+  --bb-expense: #A8475B;
+  --bb-expense-soft: #F7E6EA;
+  --bb-draft: #86592A;
+  --bb-draft-soft: #F5EAD4;
+  --bb-drive: #45609F;
+  --bb-drive-soft: #E7ECF6;
+  --bb-bar-expense: #8C7AA3;
+  --bb-shadow-card: 0 1px 2px rgba(58, 49, 66, 0.04), 0 12px 24px -18px rgba(58, 49, 66, 0.2);
+  --bb-shadow-item: 0 1px 2px rgba(58, 49, 66, 0.05);
+  --bb-shadow-btn-secondary: 0 1px 2px rgba(58, 49, 66, 0.06);
 }
 
 @layer base {
@@ -156,22 +156,22 @@
   gap: 0.5rem;
   border-radius: 999px;
   background-color: var(--bb-sun);
-  color: #3B2A4A;
+  color: #3A3142;
   font-weight: 700;
-  box-shadow: 0 4px 0 var(--bb-sun-edge);
+  box-shadow: 0 2px 0 var(--bb-sun-edge);
   transition: transform 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
   cursor: pointer;
 }
 
 .bb-btn-primary:hover:not(:disabled) {
-  background-color: #FFD267;
+  background-color: #F5DDA3;
   transform: translateY(1px);
-  box-shadow: 0 3px 0 var(--bb-sun-edge);
+  box-shadow: 0 1px 0 var(--bb-sun-edge);
 }
 
 .bb-btn-primary:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow: 0 1px 0 var(--bb-sun-edge);
+  transform: translateY(2px);
+  box-shadow: 0 0 0 var(--bb-sun-edge);
 }
 
 .bb-btn-primary:disabled {
@@ -312,7 +312,7 @@
   background-color: var(--bb-surface);
   color: var(--bb-ink);
   border-radius: 20px 20px 20px 6px;
-  box-shadow: 0 4px 0 rgba(59, 42, 74, 0.08);
+  box-shadow: 0 1px 3px rgba(58, 49, 66, 0.08);
 }
 
 @keyframes bb-bob {

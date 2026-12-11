@@ -297,7 +297,7 @@ export async function saveDailyReminder(
         title: 'BillBox nhắc nhẹ bạn',
         body: 'Nhớ ghi lại hoặc chụp ảnh hóa đơn chi tiêu hôm nay cùng Bi nhé!',
         smallIcon: 'ic_stat_billbox',
-        iconColor: '#C23C26',
+        iconColor: '#B0574C',
         autoCancel: true,
         schedule: {
           on: { hour: safeHour, minute: safeMinute },

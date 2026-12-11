@@ -13,25 +13,29 @@
 
 ## Màu
 
+Bảng màu **"Kem sữa"** (chốt 2026-12-10, thay bản cam đào bão hòa cao cũ vì nhói mắt): giữ các vai trò cũ, hạ độ bão hòa, nền kem trung tính hơn, chữ mực dịu hơn.
+
 | Token | Hex | Dùng cho |
 | --- | --- | --- |
-| canvas | `#FFF7EC` | Nền app |
-| sidebar | `#FFEEDE` | Thanh bên (web), nền thanh điều hướng |
+| canvas | `#FAF7F2` | Nền app |
+| sidebar | `#F3EDE4` | Thanh bên (web), nền thanh điều hướng |
 | surface | `#FFFFFF` | Card, bảng, ô nhập |
-| surface-muted | `#FFF2E4` | Nền phụ trong card, chip trung tính |
-| border / border-strong | `#F1E1D0` / `#E3C9AE` | Viền thẻ, viền ô nhập |
-| ink | `#2E1F3D` | Chữ chính (tím mực) |
-| ink-2 | `#44335A` | Chữ nhãn, chữ phụ đậm |
-| muted | `#5C4A6B` | Chữ phụ, placeholder (đủ ≥ 4.5:1 trên canvas) |
-| peach | `#FFA38B` | Mảng đầu trang bo cong, thanh tiến độ, cột "Thu" |
-| accent | `#C23C26` (hover `#A8301C`) | Chip đang chọn, chữ nhấn trong bong bóng, viền chọn. Chữ trắng trên accent ≥ 4.5:1 |
-| accent-soft | `#FFE1D8` | Hàng đang chọn, nền nhấn nhạt |
-| sun (vàng xu) | `#FFC94D`, cạnh nút `#D9A21F` | **Hành động chính** (nút primary) và điểm vui. Chữ trên nền vàng luôn là mực `#3B2A4A` |
-| income | `#0D6B4A` / nền `#D6F2E5` | Khoản thu, `confirmed`, đồng bộ xong |
-| expense | `#B8264A` / nền `#FFE1E8` | Khoản chi, lỗi |
-| draft | `#8F4300` / nền `#FFE9B3` | `draft_ai`, đang chờ duyệt, `hot_local` |
-| drive | `#2F52C4` / nền `#E5ECFF` | `cold_drive_only`, Google Drive |
-| bar-expense | `#7A5C9A` | Cột "Chi" trong biểu đồ dòng tiền |
+| surface-muted | `#F5F0E8` | Nền phụ trong card, chip trung tính |
+| border / border-strong | `#EAE2D6` / `#DDD2C3` | Viền thẻ, viền ô nhập |
+| ink | `#3A3142` | Chữ chính (mực tím xám) |
+| ink-2 | `#4E4557` | Chữ nhãn, chữ phụ đậm |
+| muted | `#6B6175` | Chữ phụ, placeholder (đủ ≥ 4.5:1 trên canvas, sidebar, surface-muted) |
+| peach | `#E9B8A6` | Mảng đầu trang bo cong, thanh tiến độ, cột "Thu" |
+| accent (đất nung) | `#B0574C` (hover `#964A40`) | Chip đang chọn, chữ nhấn trong bong bóng, viền chọn. Chữ trắng trên accent ≥ 4.5:1 |
+| accent-soft | `#F6E3DC` | Hàng đang chọn, nền nhấn nhạt |
+| sun (vàng bơ) | `#F1D592` (hover `#F5DDA3`), cạnh nút `#D8BC74` | **Hành động chính** (nút primary). Chữ trên nền vàng luôn là mực `#3A3142` |
+| income | `#2F7559` / nền `#E2F0E8` (viền `#C5DFD1`) | Khoản thu, `confirmed`, đồng bộ xong |
+| expense | `#A8475B` / nền `#F7E6EA` | Khoản chi, lỗi |
+| draft | `#86592A` / nền `#F5EAD4` | `draft_ai`, đang chờ duyệt, `hot_local` |
+| drive | `#45609F` / nền `#E7ECF6` | `cold_drive_only`, Google Drive |
+| bar-expense | `#8C7AA3` | Cột "Chi" trong biểu đồ dòng tiền |
+
+Màu heo Bi (mục Mascot) và màu riêng của từng danh mục giữ nguyên, không theo bảng này.
 
 Quy tắc:
 - Màu trạng thái chỉ biểu thị trạng thái (draft / confirmed / failed / drive), không trang trí.
@@ -45,7 +49,7 @@ Hai họ chữ, không thêm.
 | Vai trò | Font | Cỡ / đậm |
 | --- | --- | --- |
 | Nội dung, nhãn, số liệu | **Be Vietnam Pro** | thân 15px / dòng 1.55; nhãn 13–13.5px; chip 12px đậm 700 (**không nhỏ hơn 12px**) |
-| Tiêu đề, số lớn (KPI) | **Baloo 2** | 800; tiêu đề màn 21–22px; KPI 20–22px |
+| Tiêu đề, số lớn (KPI) | **Baloo 2** | 700; tiêu đề màn 21–22px; KPI 20–22px |
 
 - **Không dùng font đơn cách** cho tiền, ngày, trạng thái (đã bỏ JetBrains Mono, chữ `₫` trông lạ). Số dùng `font-variant-numeric: tabular-nums` để thẳng hàng. Font mono chỉ dùng cho JSON trong khung kiểm tra A2UI.
 - Tiền: số nguyên VND, dấu chấm hàng nghìn, kèm ` ₫`. Dấu `+` / `-` do loại giao dịch quyết định, số tiền luôn dương (xem `GLOSSARY.md`).
@@ -53,9 +57,9 @@ Hai họ chữ, không thêm.
 
 ## Hình khối
 
-- Card (panel, KPI, banner): bo **24px**, không viền, đổ bóng hai lớp `0 5px 0 rgba(59,42,74,.06), 0 14px 26px -16px rgba(59,42,74,.28)`.
-- Thẻ trong danh sách (hàng đợi): bo 18px, bóng `0 3px 0 rgba(59,42,74,.06)`; thẻ đang chọn viền 2.5px peach.
-- Nút: **pill (999px)**. Primary vàng nổi 3D `box-shadow: 0 4px 0 #D9A21F`, nhấn thì lún xuống. Secondary nền trắng, bóng nhạt 3px.
+- Card (panel, KPI, banner): bo **24px**, không viền, bóng mềm `0 1px 2px rgba(58,49,66,.04), 0 12px 24px -18px rgba(58,49,66,.2)`.
+- Thẻ trong danh sách (hàng đợi): bo 18px, bóng `0 1px 2px rgba(58,49,66,.05)`; thẻ đang chọn viền 2.5px peach.
+- Nút: **pill (999px)**. Primary vàng bơ nổi nhẹ `box-shadow: 0 2px 0 #D8BC74`, nhấn thì lún xuống. Secondary nền trắng, bóng `0 1px 2px`.
 - Ô nhập: bo 12px, viền `border-strong`. Ô tìm kiếm và chip: pill. Segmented (Chi/Thu): pill, mục đang chọn nền vàng.
 - Đầu trang Tổng quan: nền peach, bo cong dưới **44px**, hai vòng tròn trắng mờ 14% làm họa tiết; card đầu tiên đè lên khoảng 44px.
 - Icon: nét tròn 1.75–2px, vẽ SVG một bộ thống nhất. Không dùng emoji làm icon.
