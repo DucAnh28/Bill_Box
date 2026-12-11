@@ -2,6 +2,7 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { getAppVersion, isNativeAndroid } from './api';
+export { isNativeAndroid } from './api';
 import type { AppVersionResponse } from '../types/api';
 
 const DAILY_REMINDER_STORAGE_KEY = 'billbox_daily_reminder';
