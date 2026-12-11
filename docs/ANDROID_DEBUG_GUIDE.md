@@ -1,6 +1,6 @@
 # BillBox Android Debug Build Guide (`docs/ANDROID_DEBUG_GUIDE.md`)
 
-> **Machine Boundary:** Android APK builds are **strictly Laptop Windows-only**. Never install Android SDK, JDK, or Gradle on HomeServer.
+> **Machine Boundary:** Debug builds run on the Windows laptop. GitHub-hosted runners build signed releases. Never install Android SDK, JDK, or Gradle on HomeServer.
 
 ---
 
@@ -77,17 +77,6 @@ BillBox Android checks `GET /api/v1/app/version` silently on startup and inside 
 
 ### Automatic signed releases
 
-Change `web/android/VERSION` in a PR, for example from `1.0.0` to `1.0.1`. Use three numeric components. Minor and patch range from 0 to 99 so the updater's version codes increase. CI checks the version against the base commit and tests the release rules.
+Change `web/android/VERSION` in a PR (for example, `1.0.0` to `1.0.1`). Use three numeric components and keep minor and patch within 0..99. After merge, **Actions ? Android APK Release** starts when **BillBox CI** succeeds for that push to main. GitHub-hosted Linux runners build the APK and publish it under **Releases ? vX.Y.Z**. A published version is skipped. Changes to the release workflow are also built on PRs without signing credentials.
 
-The **BillBox Android Release** Windows task checks GitHub every ten minutes while the build account is signed in. It fetches only `main` into its own clone and waits for a successful **BillBox CI** push run on that exact commit. It builds the current version, signs the release APK and verifies its package, version and signature. It uploads to a draft, checks the uploaded SHA-256 and publishes the release tagged at the verified commit. Ordinary merges with an already published version skip the build. After laptop downtime the task checks the current version on `main`.
-
-Install or update the task from a reviewed checkout on the build laptop:
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install-android-release-task.ps1
-Get-ScheduledTaskInfo -TaskName 'BillBox Android Release'
-```
-
-The task runs as the current Windows account and uses its GitHub CLI login with release write access. Node, pnpm, Git, GitHub CLI, the laptop's JBR 21 and Android SDK must be installed. PR jobs run on GitHub-hosted runners. The first install creates a release keystore under `%LOCALAPPDATA%\BillBox\android-release\signing`; the password in `key.xml` is protected for this Windows account with DPAPI. Back up the keystore **and its password in a password manager** before moving to a different Windows account or machine. Keep the same signing identity for every update. Existing debug-signed installs require a one-time reinstall to switch signing identities.
-
-For a local build, use `scripts/publish-apk-release.ps1 -VersionName 1.0.0`. To check for a verified release immediately, run `Start-ScheduledTask -TaskName 'BillBox Android Release'`. Disable polling with `Disable-ScheduledTask -TaskName 'BillBox Android Release'`.
+The `android-release` GitHub environment allows the `main` branch. Its secrets `ANDROID_KEYSTORE_BASE64` (PKCS12 with alias `billbox`) and `ANDROID_KEYSTORE_PASSWORD` supply the release identity; the `ANDROID_SIGNER_SHA256` variable pins the public certificate. Back up the keystore and its password. Signing credentials are used only in the signing step. After checking the signature, package, version and remote asset digest, the workflow promotes its draft to a public release. A failed workflow can be re-run in Actions. Existing debug-signed installs require a one-time reinstall to switch signing identities.
