@@ -63,6 +63,7 @@ type Repository interface {
 	CreateAttachmentAndJob(ctx context.Context, userID domain.UserID, att domain.Attachment, job domain.ReceiptJob) (domain.Attachment, domain.ReceiptJob, error)
 	ListReceiptJobs(ctx context.Context, userID domain.UserID, limit int) ([]domain.ReceiptJob, error)
 	GetReceiptJob(ctx context.Context, userID domain.UserID, jobID uuid.UUID) (domain.ReceiptJob, error)
+	ClearFailedJobs(ctx context.Context, userID domain.UserID) (int64, error)
 	RetryReceiptJob(ctx context.Context, userID domain.UserID, jobID uuid.UUID, maxAttempts int) (domain.ReceiptJob, error)
 	GetAttachment(ctx context.Context, userID domain.UserID, attachmentID uuid.UUID) (domain.Attachment, error)
 	ListUserCategories(ctx context.Context, userID domain.UserID) ([]domain.Category, error)
@@ -192,6 +193,10 @@ func (s *Service) ListJobs(ctx context.Context, userID domain.UserID, limit int)
 		return []domain.ReceiptJob{}, nil
 	}
 	return jobs, nil
+}
+
+func (s *Service) ClearFailedJobs(ctx context.Context, userID domain.UserID) (int64, error) {
+	return s.repo.ClearFailedJobs(ctx, userID)
 }
 
 // GetJob fetches a single receipt job owned by userID, returning domain.ErrNotFound otherwise.

@@ -37,6 +37,7 @@ import {
 import { ReceiptImagePreview } from '../components/ReceiptImagePreview';
 
 interface LedgerPageProps {
+  openDeposits: (view: string) => void;
   categories: Category[];
   initialSelectedTxId?: string;
   onClearInitialSelectedTxId: () => void;
@@ -47,6 +48,7 @@ interface LedgerPageProps {
 const PAGE_LIMIT = 30;
 
 export function LedgerPage({
+  openDeposits,
   categories,
   initialSelectedTxId,
   onClearInitialSelectedTxId,
@@ -459,6 +461,7 @@ export function LedgerPage({
         </button>
       </header>
 
+      <button type="button" className="bb-btn-secondary self-start" onClick={() => openDeposits('list')}>Tiền gửi ngân hàng</button>
       {/* Filter Toolbar */}
       <section aria-label="Bộ lọc giao dịch" className="flex flex-wrap items-center gap-2.5">
         <label className="relative flex min-w-[200px] flex-1 items-center sm:max-w-[300px]">
@@ -594,6 +597,7 @@ export function LedgerPage({
                   Thu
                 </button>
               </div>
+              {newType === 'income' && <button type="button" className="bb-btn-secondary mt-2" onClick={() => openDeposits('new')}>Mở sổ tiền gửi</button>}
             </div>
 
             <label className="flex flex-col gap-1.5">

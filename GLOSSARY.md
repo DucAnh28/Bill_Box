@@ -53,6 +53,12 @@ Metadata tracking a user's uploaded WebP receipt image across the hybrid local N
   - `synced` — Present on both HomeServer NVMe hot cache AND Google Drive (`drive_file_id` populated). Served fast from local disk.
   - `cold_drive_only` — Local copy purged after `HOT_RETENTION_DAYS` (default 90 days) once `synced`; transparently streamed/re-cached from Google Drive via `gog drive` when requested.
 
+### `BankDeposit`
+
+A user-owned fixed-term bank deposit. Each term has an integer VND principal, an annual rate in basis points (520 means 5.20%), a start date and a maturity date. Interest estimates use actual days / 365, rounded to the nearest VND. Dates and the 09:00 Android maturity reminder use Vietnam time.
+
+Maturity leaves the term pending until its owner confirms the actual interest and chooses to withdraw, renew the principal, or capitalize the interest. Confirmation posts positive actual interest once as confirmed income. A renewal also creates a new term starting on the confirmation date.
+
 ### `DailyReminder`
 Client-side Android local notification preferences reminding the user to log daily expenses.
 - **Scope:** Stored on-device (Preferences / Capacitor Storage) and scheduled locally via `@capacitor/local-notifications` — requires no Firebase/FCM server push infrastructure.

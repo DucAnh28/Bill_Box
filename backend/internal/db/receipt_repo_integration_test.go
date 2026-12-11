@@ -182,16 +182,38 @@ func TestReceiptRepoPostgreSQLIntegration(t *testing.T) {
 		t.Fatalf("expected failed job after first attempt, got %+v", failedJob)
 	}
 
+	if n, err := receiptSvc.ClearFailedJobs(ctx, userB.ID); err != nil || n != 0 {
+		t.Fatalf("clearing another owner's failures: %d, %v", n, err)
+	}
 	retriedJob, err := receiptSvc.RetryJob(ctx, userA.ID, uploaded.Job.ID)
 	if err != nil || retriedJob.Status != domain.ReceiptJobStatusPending || retriedJob.ErrorMessage != "" {
 		t.Fatalf("expected retried pending job, got %+v err=%v", retriedJob, err)
 	}
 
+	if n, err := receiptSvc.ClearFailedJobs(ctx, userA.ID); err != nil || n != 0 {
+		t.Fatalf("retried pending job must survive: %d, %v", n, err)
+	}
 	succeededJob := drainUntilTarget(domain.ReceiptJobStatusSucceeded)
 	if succeededJob.Status != domain.ReceiptJobStatusSucceeded || succeededJob.TransactionID == nil || succeededJob.Attempts != 2 {
 		t.Fatalf("expected succeeded job after retry, got %+v", succeededJob)
 	}
 
+	// Seed a failed history entry alongside the succeeded job and its draft.
+	var failedID uuid.UUID
+	if err := store.Pool.QueryRow(ctx, `INSERT INTO receipt_jobs(user_id,attachment_id,status) VALUES($1,$2,'failed') RETURNING id`, userA.ID, uploaded.Attachment.ID).Scan(&failedID); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int64{1, 0} {
+		if n, err := receiptSvc.ClearFailedJobs(ctx, userA.ID); err != nil || n != want {
+			t.Fatalf("clear failed: got %d want %d: %v", n, want, err)
+		}
+	}
+	if _, err := receiptSvc.GetJob(ctx, userA.ID, failedID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatal("failed history retained", err)
+	}
+	if _, err := receiptSvc.GetJob(ctx, userA.ID, succeededJob.ID); err != nil {
+		t.Fatal("succeeded history lost", err)
+	}
 	tx, err := ledgerRepo.GetTransaction(ctx, userA.ID, *succeededJob.TransactionID)
 	if err != nil {
 		t.Fatalf("GetTransaction for draft_ai: %v", err)

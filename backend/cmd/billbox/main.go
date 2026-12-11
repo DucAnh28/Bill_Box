@@ -89,6 +89,7 @@ func main() {
 	}
 
 	router := httpapi.NewRouter(cfg, httpapi.Dependencies{
+		Deposits: store,
 		DBHealth: store,
 		Auth:     authSvc,
 		Ledger:   ledgerSvc,

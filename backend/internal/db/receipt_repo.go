@@ -117,6 +117,11 @@ func (r *ReceiptRepo) GetReceiptJob(ctx context.Context, userID domain.UserID, j
 	return j, err
 }
 
+func (r *ReceiptRepo) ClearFailedJobs(ctx context.Context, userID domain.UserID) (int64, error) {
+	tag, err := r.store.Pool.Exec(ctx, `DELETE FROM receipt_jobs WHERE user_id=$1 AND status='failed'`, userID)
+	return tag.RowsAffected(), err
+}
+
 func (r *ReceiptRepo) RetryReceiptJob(ctx context.Context, userID domain.UserID, jobID uuid.UUID, maxAttempts int) (domain.ReceiptJob, error) {
 	row := r.store.Pool.QueryRow(ctx, `
 		UPDATE receipt_jobs
