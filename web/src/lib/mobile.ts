@@ -1,3 +1,4 @@
+import { dailyReminderSchedule } from './reminderTime';
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -278,15 +279,11 @@ export async function saveDailyReminder(
       {
         id: DAILY_REMINDER_NOTIFICATION_ID,
         title: 'BillBox nhắc nhẹ bạn',
-        body: 'Nhớ ghi lại hoặc chụp ảnh hóa đơn chi tiêu hôm nay cùng Bi nhé!',
+        body: 'Nhớ ghi lại hóa đơn chi tiêu hôm nay cùng mình nhé!',
         smallIcon: 'ic_stat_billbox',
         iconColor: '#B0574C',
         autoCancel: true,
-        schedule: {
-          on: { hour: safeHour, minute: safeMinute },
-          every: 'day',
-          allowWhileIdle: true,
-        },
+        schedule: dailyReminderSchedule(safeHour, safeMinute),
       },
     ],
   });

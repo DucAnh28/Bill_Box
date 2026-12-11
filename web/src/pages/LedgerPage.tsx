@@ -1,3 +1,4 @@
+import { groupJournal, journalTotal } from '../lib/journal';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type {
   Category,
@@ -27,7 +28,8 @@ import {
 } from '../lib/format';
 import {
   AlertIcon,
-  BankIcon,
+  LedgerIcon,
+  ClockIcon,
   CheckIcon,
   CloseIcon,
   PlusIcon,
@@ -62,6 +64,10 @@ export function LedgerPage({
   const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | TransactionStatus>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+
+  const [groupBy, setGroupBy] = useState<'day' | 'category'>('day');
+  const [showSearch, setShowSearch] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
 
   // List & pagination state
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -137,20 +143,25 @@ export function LedgerPage({
     [typeFilter, statusFilter, categoryFilter, debouncedQuery],
   );
 
+  const listVersion = useRef(0);
   const loadFirstPage = useCallback(
     async (signal?: AbortSignal) => {
+      const version = ++listVersion.current;
+      setNextCursor('');
+      setLoadingMore(false);
       setLoading(true);
       setError(null);
       try {
         const resp = await listTransactions(buildQuery(), signal);
-        if (signal?.aborted) return;
+        if (signal?.aborted || version !== listVersion.current) return;
         setTransactions(resp.transactions);
         setNextCursor(resp.nextCursor ?? '');
       } catch (err) {
+        if (version !== listVersion.current || signal?.aborted) return;
         if (err instanceof DOMException && err.name === 'AbortError') return;
         setError(err instanceof ApiError ? err.message : 'Không tải được danh sách giao dịch.');
       } finally {
-        if (!signal?.aborted) {
+        if (!signal?.aborted && version === listVersion.current) {
           setLoading(false);
         }
       }
@@ -165,11 +176,13 @@ export function LedgerPage({
   }, [loadFirstPage]);
 
   const handleLoadMore = async () => {
-    if (!nextCursor || loadingMore) return;
+    if (!nextCursor || loading || loadingMore) return;
+    const version = listVersion.current;
     setLoadingMore(true);
     setError(null);
     try {
       const resp = await listTransactions(buildQuery(nextCursor));
+      if (version !== listVersion.current) return;
       setTransactions((prev) => {
         const existing = new Set(prev.map((item) => item.id));
         const fresh = resp.transactions.filter((item) => !existing.has(item.id));
@@ -177,11 +190,22 @@ export function LedgerPage({
       });
       setNextCursor(resp.nextCursor ?? '');
     } catch (err) {
+      if (version !== listVersion.current) return;
       setError(err instanceof ApiError ? err.message : 'Không tải thêm được giao dịch.');
     } finally {
-      setLoadingMore(false);
+      if (version === listVersion.current) setLoadingMore(false);
     }
   };
+
+  const inspector = useRef<HTMLElement>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    const panel = inspector.current;
+    if (opener.current && panel?.getClientRects().length && matchMedia('(max-width: 767px)').matches) {
+      panel.focus({ preventScroll: true });
+      panel.scrollIntoView({ block: 'start' });
+    }
+  }, [selectedId]);
 
   const selectedTx = useMemo(
     () => transactions.find((t) => t.id === selectedId) ?? null,
@@ -436,31 +460,18 @@ export function LedgerPage({
     }
   };
 
+  const today = toVietnamDateTimeLocalValue().slice(0, 10);
+  const yesterday = toVietnamDateTimeLocalValue(new Date(Date.now() - 86400000).toISOString()).slice(0, 10);
+  const groups = useMemo(() => groupJournal(transactions, groupBy), [transactions, groupBy]);
+
   const parsedNewPreview = parsePositiveVndInput(newAmount);
   const parsedEditPreview = parsePositiveVndInput(editAmount);
 
   return (
     <div className="flex min-w-0 flex-col gap-4 px-4 py-5 md:px-7 md:py-6">
-      {/* Flat Serious Header */}
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header className="flex items-center justify-between gap-2">
+        <h2 className="font-display text-xl font-bold">Giao dịch</h2>
         <div>
-          <h1 className="font-display text-[22px] font-bold leading-tight text-[#3A3142]">
-            Sổ giao dịch
-          </h1>
-          <p className="mt-1 text-[14px] text-[#6B6175]">
-            Thu chi số nguyên VND · Bấm một dòng để xem và chỉnh sửa chi tiết.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="bb-btn-secondary min-h-[44px] px-3.5 py-2 text-[14px]"
-            onClick={() => openDeposits('list')}
-          >
-            <BankIcon className="text-accent" />
-            Tiền gửi ngân hàng
-          </button>
           <button
             type="button"
             onClick={handleToggleCreateForm}
@@ -472,25 +483,16 @@ export function LedgerPage({
         </div>
       </header>
 
-      {/* Filter Toolbar */}
-      <section aria-label="Bộ lọc giao dịch" className="flex flex-wrap items-center gap-2.5">
-        <label className="relative flex min-w-[200px] flex-1 items-center sm:max-w-[300px]">
-          <SearchIcon size={16} className="pointer-events-none absolute left-3.5 text-[#6B6175]" />
-          <input
-            type="search"
-            aria-label="Tìm giao dịch"
-            placeholder="Tìm đối tác, STK, ghi chú..."
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            className="w-full rounded-full border border-[#DDD2C3] bg-[#FFFFFF] py-2.5 pr-4 pl-10 text-[14px] text-[#3A3142] placeholder:text-[#6B6175]"
-          />
-        </label>
-
+      <div className="ledger-view-switch" role="group" aria-label="Kiểu hiển thị giao dịch">
+        <button aria-pressed={groupBy === 'day'} onClick={() => setGroupBy('day')}><ClockIcon />Theo ngày</button>
+        <button aria-pressed={groupBy === 'category'} onClick={() => setGroupBy('category')}><LedgerIcon />Theo danh mục</button>
+      </div>
+      <section aria-label="Bộ lọc giao dịch" className="flex flex-wrap items-center gap-2">
         {/* Type filter chips */}
         <div
           role="group"
           aria-label="Lọc loại giao dịch"
-          className="inline-flex flex-wrap items-center gap-1.5"
+          className="ledger-types"
         >
           {(
             [
@@ -508,8 +510,8 @@ export function LedgerPage({
                 onClick={() => setTypeFilter(chip.id)}
                 className={`min-h-[40px] rounded-full px-3.5 py-1.5 text-[13.5px] font-bold transition cursor-pointer ${
                   active
-                    ? 'bg-[#B0574C] text-[#FFFFFF]'
-                    : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F5F0E8]'
+                    ? 'bg-white text-[#3A3142] shadow-sm'
+                    : 'text-[#4E4557] hover:bg-white/60'
                 }`}
               >
                 {chip.label}
@@ -518,6 +520,26 @@ export function LedgerPage({
           })}
         </div>
 
+        <div className="ml-auto flex gap-1.5">
+          <button type="button" className="ledger-tool" aria-label="Tìm giao dịch" aria-expanded={showSearch} onClick={() => setShowSearch(!showSearch)}>
+            <SearchIcon />
+          </button>
+          <button type="button" aria-label="Bộ lọc" className="ledger-tool" aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 7h8m5 0h5M3 17h3m5 0h10"/><circle cx="13.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg>
+          </button>
+        </div>
+        {showSearch && <div className="w-full"><label className="relative flex items-center">
+          <SearchIcon size={16} className="pointer-events-none absolute left-3.5 text-[#6B6175]" />
+          <input
+            type="search"
+            aria-label="Tìm giao dịch"
+            placeholder="Tìm đối tác, STK, ghi chú..."
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            className="w-full rounded-full border border-[#DDD2C3] bg-[#FFFFFF] py-2.5 pr-4 pl-10 text-[14px] text-[#3A3142] placeholder:text-[#6B6175]"
+          />
+        </label></div>}
+        {showFilters && <div className="flex w-full flex-wrap items-center gap-2">
         {/* Status filter */}
         <select
           aria-label="Lọc trạng thái"
@@ -556,6 +578,7 @@ export function LedgerPage({
           <RefreshIcon size={15} />
           <span className="hidden sm:inline">Làm mới</span>
         </button>
+        </div>}
       </section>
 
       {/* Inline Quick Entry Form (NO Modal) */}
@@ -814,8 +837,8 @@ export function LedgerPage({
         }`}
       >
         {/* Transaction List Card */}
-        <section className="bb-card min-w-0 overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE2D6] bg-[#F5F0E8] px-4 py-3 text-[13.5px] text-[#4E4557]">
+        <section className="min-w-0 overflow-hidden md:rounded-2xl md:bg-white">
+          <div className="hidden flex-wrap items-center justify-between gap-2 md:flex border-b border-[#EAE2D6] bg-[#F5F0E8] px-4 py-3 text-[13.5px] text-[#4E4557]">
             <span>
               Đang hiển thị <strong className="bb-num font-bold text-[#3A3142]">{transactions.length}</strong>{' '}
               giao dịch
@@ -848,7 +871,7 @@ export function LedgerPage({
           ) : (
             <>
               {/* Desktop Table */}
-              <div className="hidden overflow-x-auto md:block">
+              <div className={groupBy === 'day' ? 'hidden overflow-x-auto md:block' : 'hidden'}>
                 <table className="w-full border-collapse text-[14px]">
                   <thead>
                     <tr className="border-b border-[#EAE2D6] bg-[#FFFFFF] text-left text-[13px] font-bold text-[#4E4557]">
@@ -922,63 +945,36 @@ export function LedgerPage({
                 </table>
               </div>
 
-              {/* Mobile Card List (zero horizontal overflow at 390px) */}
-              <div className="divide-y divide-[#EAE2D6] md:hidden">
-                {transactions.map((tx) => {
-                  const cat = tx.categoryId ? categoryById.get(tx.categoryId) : undefined;
-                  const isSelected = selectedTx?.id === tx.id;
-                  return (
-                    <button
-                      key={tx.id}
-                      type="button"
-                      onClick={() => setSelectedId(isSelected ? '' : tx.id)}
-                      className={`flex w-full flex-col gap-1.5 px-4 py-3.5 text-left transition cursor-pointer ${
-                        isSelected ? 'bg-[#F6E3DC]' : 'hover:bg-[#F5F0E8]'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <strong className="min-w-0 flex-1 truncate text-[15px] font-bold text-[#3A3142]">
-                          {tx.merchantOrCounterparty || tx.note || 'Giao dịch không tên'}
-                        </strong>
-                        <strong
-                          className={`bb-num shrink-0 text-[15px] font-bold whitespace-nowrap ${
-                            tx.type === 'income' ? 'text-[#2F7559]' : 'text-[#A8475B]'
-                          }`}
-                        >
-                          {formatSignedVnd(tx.amountVnd, tx.type)}
-                        </strong>
-                      </div>
-
-                      {(tx.counterpartyAccount || tx.counterpartyBank) && (
-                        <div className="bb-num break-all text-[12.5px] font-semibold text-[#4E4557]">
-                          STK: {formatCounterpartyAccount(tx.counterpartyBank, tx.counterpartyAccount)}
-                        </div>
-                      )}
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#6B6175]">
-                        <span className="inline-flex items-center gap-1.5 min-w-0">
-                          <span
-                            className="inline-block h-2 w-2 shrink-0 rounded-full"
-                            style={{ backgroundColor: cat?.color || '#8C7AA3' }}
-                            aria-hidden="true"
-                          />
-                          <span className="truncate">{cat?.name ?? 'Chưa phân loại'}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="bb-num">{formatDateShortVi(tx.occurredAt)}</span>
-                        </span>
-                        <span
-                          className={`inline-flex rounded-full px-2 py-0.5 text-[12px] font-bold ${
-                            tx.status === 'confirmed'
-                              ? 'bg-[#E2F0E8] text-[#2F7559]'
-                              : 'bg-[#F5EAD4] text-[#86592A]'
-                          }`}
-                        >
-                          {tx.status === 'confirmed' ? 'Đã chốt' : 'draft_ai'}
-                        </span>
-                      </div>
+              <div className={groupBy === 'day' ? 'md:hidden' : ''}>
+                {Array.from(groups, ([key, rows]) => {
+                  const entries = rows.map(tx => (
+                    <button type="button" key={tx.id} className="journal-entry" aria-pressed={selectedId === tx.id}
+                      onClick={(event) => {
+                        opener.current = event.currentTarget;
+                        setSelectedId(selectedId === tx.id ? '' : tx.id);
+                      }}>
+                      <time dateTime={tx.occurredAt}>{groupBy === 'day' ? toVietnamDateTimeLocalValue(tx.occurredAt).slice(11, 16) : toVietnamDateTimeLocalValue(tx.occurredAt).slice(5, 10).split('-').reverse().join('/')}</time>
+                      <span className="min-w-0 flex-1 text-left">
+                        <strong className="block truncate">{tx.merchantOrCounterparty || tx.note || 'Giao dịch không tên'}</strong>
+                        <small>{tx.status === 'draft_ai' ? 'Nháp AI · ' : ''}{categoryById.get(tx.categoryId ?? '')?.name ?? 'Chưa phân loại'}</small>
+                      </span>
+                      <b className={tx.type === 'income' ? 'text-[#2F7559]' : 'text-[#A8475B]'}>{formatSignedVnd(tx.amountVnd, tx.type)}</b>
                     </button>
-                  );
+                  ));
+                  if (groupBy === 'category') {
+                    const total = journalTotal(rows);
+                    return <details className="journal-category" key={key}>
+                      <summary><span>{categoryById.get(key)?.name ?? 'Chưa phân loại'}<small>{rows.length} giao dịch</small></span>
+                        <b>{formatSignedNetVnd(total)}</b></summary>{entries}
+                    </details>;
+                  }
+                  return <section key={key} className="journal-day">
+                    <h3>{key === today ? 'Hôm nay' : key === yesterday ? 'Hôm qua' : key.split('-').reverse().join('/')}
+                      {(key === today || key === yesterday) && <small>{key.slice(5).split('-').reverse().join('/')}</small>}
+                    </h3>{entries}
+                  </section>;
                 })}
+                {groupBy === 'category' && nextCursor && <p className="text-xs text-[#6B6175]">Tổng theo các giao dịch đã tải.</p>}
               </div>
 
               {/* Pagination: Load More via nextCursor */}
@@ -1000,7 +996,7 @@ export function LedgerPage({
 
         {/* Right Detail Inspector Pane */}
         {selectedTx && (
-          <aside
+          <aside ref={inspector} tabIndex={-1}
             aria-label="Chi tiết và chỉnh sửa giao dịch"
             className="bb-card flex min-w-0 flex-col gap-4 p-5"
           >
@@ -1033,7 +1029,14 @@ export function LedgerPage({
               <button
                 type="button"
                 aria-label="Đóng khung chi tiết"
-                onClick={() => setSelectedId('')}
+                onClick={() => {
+                  setSelectedId('');
+                  if (opener.current?.getClientRects().length && matchMedia('(max-width: 767px)').matches) {
+                    opener.current.focus({ preventScroll: true });
+                    opener.current.scrollIntoView({ block: 'center' });
+                  }
+                  opener.current = null;
+                }}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#6B6175] hover:bg-[#F5F0E8] hover:text-[#3A3142] cursor-pointer"
               >
                 <CloseIcon size={17} />

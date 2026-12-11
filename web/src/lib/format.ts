@@ -198,12 +198,10 @@ export function formatMonthShortVi(ym: string): string {
 }
 
 /**
- * Computes retention/savings rate (%) based strictly on confirmed totals.
+ * Share of confirmed income spent. Only the progress bar is capped at 100%.
  */
-export function computeSavingsRate(confirmedIncomeVnd: number, confirmedExpenseVnd: number): number {
-  if (confirmedIncomeVnd <= 0) return 0;
-  const raw = Math.round(((confirmedIncomeVnd - confirmedExpenseVnd) / confirmedIncomeVnd) * 100);
-  return Math.max(0, Math.min(100, raw));
+export function computeSpendingRate(confirmedIncomeVnd: number, confirmedExpenseVnd: number): number | null {
+  return confirmedIncomeVnd > 0 ? (confirmedExpenseVnd / confirmedIncomeVnd) * 100 : null;
 }
 
 /**

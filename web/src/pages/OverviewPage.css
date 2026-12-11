@@ -1,0 +1,111 @@
+.monthly-mast, .monthly-period, .monthly-deposit, .monthly-more > summary {
+  display: flex;
+  align-items: center;
+}
+.monthly-mast {
+  justify-content: space-between;
+  gap: 8px;
+  padding: 16px 18px 20px;
+  background: #f1ded2;
+  border-radius: 0 0 30px 30px;
+}
+.monthly-mast h1, .monthly-spending h2, .monthly-total strong,
+.monthly-ratio strong, .monthly-deposit strong {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.13;
+}
+.monthly-mast h1 { font-size: 23px; }
+.monthly-period {
+  border-radius: 99px;
+  background: #fff9f4;
+  font-size: 12px;
+  font-weight: 600;
+}
+.monthly-period button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.monthly-period button:disabled { opacity: .32; cursor: default; }
+.monthly-period button:enabled:hover { background: var(--color-surface-muted); }
+.monthly-content {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  min-width: 0;
+}
+.monthly-content > * { min-width: 0; }
+.monthly-balance, .monthly-spending, .monthly-deposit { padding: 18px; }
+.monthly-balance { background: #f4dfd3; }
+.monthly-total { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+.monthly-total > div { min-width: 0; }
+.monthly-total h2 { font-size: 14px; font-weight: 600; }
+.monthly-total strong {
+  display: block;
+  margin: 4px 0;
+  font-size: 34px;
+  letter-spacing: -.04em;
+  overflow-wrap: anywhere;
+}
+.monthly-total p, .monthly-ratio span, .monthly-spending p { font-size: 13px; color: #615666; }
+.monthly-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #3a314225;
+}
+.monthly-pair > div + div { border-left: 1px solid #3a314225; padding-left: 14px; }
+.monthly-pair dt { font-size: 13px; font-weight: 700; }
+.monthly-pair dd { margin-top: 3px; font-weight: 700; font-size: 16px; overflow-wrap: anywhere; }
+.monthly-spending h2 { font-size: 20px; }
+.monthly-ratio { display: flex; align-items: baseline; gap: 8px; margin: 12px 0 5px; }
+.monthly-ratio strong { font-size: 27px; overflow-wrap: anywhere; }
+.monthly-track { height: 9px; border-radius: 99px; background: #eee8e2; overflow: hidden; }
+.monthly-track span { display: block; height: 100%; border-radius: inherit; background: #be7968; }
+.monthly-spending p { margin-top: 8px; }
+.monthly-deposit {
+  gap: 12px;
+  text-align: left;
+  background: #eef1e9;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.monthly-deposit:hover { background: #e6ebdf; }
+.monthly-deposit strong { font-size: 22px; display: block; margin-top: 3px; overflow-wrap: anywhere; }
+.monthly-bank-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: white;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+}
+.monthly-deposit > svg { margin-left: auto; flex: none; }
+.monthly-more > summary {
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  color: var(--color-ink-2);
+  font-size: 14px;
+  font-weight: 600;
+  list-style: none;
+}
+.monthly-more > summary::-webkit-details-marker { display: none; }
+.monthly-more[open] > summary svg { transform: rotate(90deg); }
+.monthly-overview :is(button, summary):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+@media (min-width: 900px) {
+  .monthly-content { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); padding: 20px 24px; }
+  .monthly-balance { grid-row: span 2; align-content: center; }
+  .monthly-deposit { grid-column: 2; }
+  .monthly-more, .monthly-content > [role=alert], .monthly-content > .bb-btn-secondary { grid-column: 1 / -1; }
+}

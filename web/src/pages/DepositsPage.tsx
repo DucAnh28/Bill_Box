@@ -296,13 +296,9 @@ function TermForm({
 export function DepositsPage({
   owner,
   initial,
-  back,
-  backLabel = 'Sổ giao dịch',
 }: {
   owner: string;
   initial: string;
-  back: () => void;
-  backLabel?: string;
 }) {
   const [view, setView] = useState(initial);
   const [books, setBooks] = useState<Deposit[]>([]);
@@ -362,15 +358,13 @@ export function DepositsPage({
         : 'Đang gửi';
   return (
     <section className="grid min-w-0 gap-4 px-4 py-5 md:px-7">
+      {view === 'list' && !loading && !error && <div className="deposit-balance">
+        <span>Tiền gốc đang gửi</span>
+        <strong>{formatVnd(activeDepositPrincipal(books))}</strong>
+        <small>{books.filter(b => !b.decision).length} sổ đang gửi</small>
+      </div>}
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <button className="text-sm underline" onClick={back}>
-            {backLabel}
-          </button>
-          <h1 className="font-display text-[22px] font-bold">
-            Tiền gửi ngân hàng
-          </h1>
-        </div>
+        <h2 className="font-display text-xl font-bold">{view === 'list' ? 'Lịch đáo hạn' : 'Sổ tiền gửi'}</h2>
         {view === 'list' ? (
           <button
             className="bb-btn-primary px-4 py-2"
@@ -379,7 +373,7 @@ export function DepositsPage({
               setView('new');
             }}
           >
-            + Thêm sổ
+            + Mở sổ tiền gửi
           </button>
         ) : (
           <button className={button} onClick={() => setView('list')}>
@@ -409,33 +403,25 @@ export function DepositsPage({
         </p>
       ) : view === 'list' ? (
         <>
-          <div className={panel}>
-            <Row
-              label="Tổng tiền gốc đang gửi"
-              value={formatVnd(activeDepositPrincipal(books))}
-            />
-          </div>
           {!books.length && (
             <p>
-              Chưa có sổ tiền gửi. Chọn “Thêm sổ” để theo dõi kỳ gửi đầu tiên.
+              Chưa có sổ tiền gửi. Chọn “Mở sổ tiền gửi” để theo dõi kỳ gửi đầu tiên.
             </p>
           )}
-          {books.map((b) => (
+          {books.slice().sort((a, b) => a.maturity.localeCompare(b.maturity)).map((b) => (
             <button
               key={b.id}
-              className={
-                panel +
-                ' flex flex-wrap items-center justify-between gap-3 text-left'
-              }
+              className="deposit-row"
               onClick={() => {
                 setView(b.id);
                 setNotice('');
               }}
             >
-              <span>
+              <time dateTime={b.maturity}><b>{Number(b.maturity.slice(8))}</b><small>Thg {Number(b.maturity.slice(5, 7))}</small></time>
+              <span className="min-w-0 flex-1">
                 <b>{b.bank}</b>
                 <small className="block">
-                  {status(b)} · {dateLabel(b.maturity)}
+                  {(b.rateBps / 100).toLocaleString('vi-VN')}%/năm · {b.maturity.slice(0, 4)} · {status(b)}
                 </small>
               </span>
               <strong>{formatVnd(b.principal)} ›</strong>
