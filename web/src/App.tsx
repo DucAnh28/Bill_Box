@@ -107,6 +107,13 @@ export default function App() {
     let active = true;
     const listener = NativeApp.addListener('backButton', () => {
       if (!active) return;
+      const ledgerDialog = document.querySelector<HTMLDialogElement>('dialog.ledger-detail-panel:modal');
+      if (ledgerDialog) {
+        const receipt = ledgerDialog.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
+        if (receipt) receipt.click();
+        else ledgerDialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+        return;
+      }
       const current = navigationRef.current;
       const destination = androidBackDestination(current.activeTab, current.depositView, current.adminOpen);
       if (destination === 'exit') void NativeApp.exitApp();

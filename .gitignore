@@ -17,6 +17,7 @@ backend/billbox.exe
 web/node_modules/
 web/dist/
 web/.vite/
+web/test-results/
 
 # Android / Capacitor build artifacts
 web/android/app/build/
