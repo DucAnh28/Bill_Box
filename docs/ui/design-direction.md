@@ -100,7 +100,7 @@ Quy tắc nội dung (khớp `SPEC.md`):
 
 ## Bản đồ A2UI của bản mẫu
 
-Protocol **A2UI v1.0** (`@a2ui/web_core` + `@a2ui/react` 0.17.0). Catalog riêng `https://billbox.ducanhdev2k.dpdns.org/catalogs/billbox/v1/catalog.json` gồm `basicCatalog` + 5 component: `BillBoxShell`, `BillBoxOverview`, `BillBoxReceipts`, `BillBoxLedger`, `BillBoxSettings`.
+Protocol **A2UI v1.0** (`@a2ui/web_core` + `@a2ui/react` 0.17.0). Catalog riêng `https://example.org/catalogs/billbox/v1/catalog.json` gồm `basicCatalog` + 5 component: `BillBoxShell`, `BillBoxOverview`, `BillBoxReceipts`, `BillBoxLedger`, `BillBoxSettings`.
 
 - **Data model** (`prototype/src/types/billbox.ts`, `BillBoxDataModel`): `activeTab`, `receiptFilter`, `selectedReceiptId`, `selectedTransactionId`, `transactions`, `receiptJobs`, `attachments`, `categories`, `users`, `invites`, `health`…
 - **Action** (`prototype/src/a2ui/controller.ts`): `switch_tab`, `select_receipt`, `set_receipt_filter`, `confirm_draft`, `discard_draft`, `simulate_upload`, `retry_receipt_job`, `convert_failed_to_manual`, `add_transaction`, `update_transaction`, `delete_transaction`, `restore_cold_attachment`, `add_category`, `delete_category`, `create_invite`, `revoke_invite`, `toggle_user_status`.

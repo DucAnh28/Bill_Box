@@ -19,7 +19,6 @@ Private, self-hosted personal expense tracker with AI receipt extraction, strict
 | [GLOSSARY.md](GLOSSARY.md) | Canonical domain entities and state machines |
 | [docs/SPEC.md](docs/SPEC.md) | Product specification, DDL, REST API, AI JSON contract & testing seams |
 | [docs/ANDROID_DEBUG_GUIDE.md](docs/ANDROID_DEBUG_GUIDE.md) | Windows Laptop-only Android APK debug guide |
-| [docs/DEPLOYMENT_HOMESERVER.md](docs/DEPLOYMENT_HOMESERVER.md) | HomeServer Docker Compose, `9router`, `gog` & Cloudflare Tunnel guide |
 | [docs/wiki/index.md](docs/wiki/index.md) | Historical architecture decision records |
 | `backend/` | Pure-Go API server, migrations & `webdist` embed bridge |
 | `web/` | React 19 + Vite + TypeScript + TailwindCSS + Capacitor client |
@@ -41,4 +40,3 @@ $env:CGO_ENABLED='0'; go -C backend build ./cmd/billbox
 .\scripts\dev-local.ps1
 ```
 
-See [docs/DEPLOYMENT_HOMESERVER.md](docs/DEPLOYMENT_HOMESERVER.md) for production Docker Compose deployment on HomeServer (`127.0.0.1:8095`).

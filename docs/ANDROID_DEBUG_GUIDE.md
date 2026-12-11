@@ -61,7 +61,7 @@ The Capacitor WebView loads bundled static assets from `web/dist/` and talks to 
 
 | Mode | API Base URL | When to Use |
 | :--- | :--- | :--- |
-| **Production / HomeServer** | `https://billbox.ducanhdev2k.dpdns.org` | Default for daily phone usage via Cloudflare Zero Trust Tunnel. |
+| **Production / HomeServer** | `https://billbox.example.com` | Default for daily phone usage via Cloudflare Zero Trust Tunnel. |
 | **Local Laptop Dev (LAN / Tailscale)** | `http://<laptop-lan-or-tailscale-ip>:8095` | Testing unreleased backend changes running locally on the Laptop. |
 | **USB Port Forward (`adb reverse`)** | `http://127.0.0.1:8095` | After running `adb reverse tcp:8095 tcp:8095` over USB cable. |
 
