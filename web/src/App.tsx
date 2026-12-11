@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { App as NativeApp } from '@capacitor/app';
+import { androidBackDestination } from './lib/androidBack';
 import type { AuthResponse, Category, HealthResponse, User } from './types/api';
 import {
   clearStoredToken,
@@ -19,6 +21,8 @@ import {
 import { AppShell, type NavTab, type ToastNotice } from './components/AppShell';
 import { PiggyBi } from './components/PiggyBi';
 import { AuthPage } from './pages/AuthPage';
+import { LedgerIcon, BankIcon } from './components/Icons';
+import { formatMonthLabelVi, getCurrentVietnamMonth } from './lib/format';
 import { OverviewPage } from './pages/OverviewPage';
 import { ReceiptsPage } from './pages/ReceiptsPage';
 import { LedgerPage } from './pages/LedgerPage';
@@ -83,6 +87,32 @@ export default function App() {
   const noticeTimerRef = useRef<number | null>(null);
   const userRef = useRef<User | null>(null);
   userRef.current = user;
+
+  const selectTab = useCallback((tab: NavTab) => {
+    setDepositView(null);
+    setActiveTab(tab);
+  }, []);
+
+  const navigationRef = useRef({ activeTab, depositView });
+  useLayoutEffect(() => {
+    navigationRef.current = { activeTab, depositView };
+  }, [activeTab, depositView]);
+
+  useEffect(() => {
+    if (!nativeAndroid) return;
+    let active = true;
+    const listener = NativeApp.addListener('backButton', () => {
+      if (!active) return;
+      const current = navigationRef.current;
+      const destination = androidBackDestination(current.activeTab, current.depositView);
+      if (destination === 'exit') void NativeApp.exitApp();
+      else selectTab(destination);
+    });
+    return () => {
+      active = false;
+      void listener.then(handle => handle.remove());
+    };
+  }, [nativeAndroid, selectTab]);
 
   const showNotice = useCallback((kind: ToastNotice['kind'], text: string) => {
     setNotice({ kind, text });
@@ -375,7 +405,7 @@ export default function App() {
       health={health}
       notice={notice}
       onDismissNotice={dismissNotice}
-      onSelectTab={tab => { setDepositView(null); setActiveTab(tab); }}
+      onSelectTab={selectTab}
       onLogout={handleLogout}
     >
       {activeTab === 'overview' && depositView === null && (
@@ -387,7 +417,7 @@ export default function App() {
           onDraftCountSync={setDraftCount}
           onOpenReceipts={() => setActiveTab('receipts')}
           onOpenLedger={handleOpenLedger}
-          onOpenDeposits={() => setDepositView('list')}
+          onOpenDeposits={() => { setActiveTab('ledger'); setDepositView('list'); }}
         />
       )}
 
@@ -403,12 +433,27 @@ export default function App() {
         />
       )}
 
-      {(activeTab === 'overview' || activeTab === 'ledger') && depositView !== null && (
-        <DepositsPage key={user.id + depositView} owner={user.id} initial={depositView}
-          backLabel={activeTab === 'overview' ? 'Tổng quan' : 'Sổ giao dịch'} back={() => setDepositView(null)} />
-      )}
-      {activeTab === 'ledger' && depositView === null && (
-        <LedgerPage
+      {activeTab === 'ledger' && (
+        <section key={user.id}>
+          <header className="ledger-mast">
+            <div className="flex items-center gap-3 px-5 pt-6 pb-4">
+              <span className="ledger-emblem"><LedgerIcon size={24} /></span>
+              <div>
+                <span className="text-xs text-[#65564f]">{formatMonthLabelVi(getCurrentVietnamMonth())}</span>
+                <h1 className="font-display text-2xl font-bold">Sổ thu chi</h1>
+              </div>
+            </div>
+            <nav aria-label="Phân mục Sổ thu chi" className="ledger-tabs">
+              <button aria-current={depositView === null ? 'page' : undefined} onClick={() => setDepositView(null)}>
+                <LedgerIcon /> Giao dịch
+              </button>
+              <button aria-current={depositView !== null ? 'page' : undefined} onClick={() => setDepositView('list')}>
+                <BankIcon /> Tiền gửi ngân hàng
+              </button>
+            </nav>
+          </header>
+          <div hidden={depositView !== null}>
+            <LedgerPage
           openDeposits={setDepositView}
           categories={categories}
           initialSelectedTxId={pendingLedgerTxId}
@@ -416,6 +461,11 @@ export default function App() {
           onDraftCountDelta={handleDraftCountDelta}
           onNotify={showNotice}
         />
+          </div>
+          {depositView !== null && (
+            <DepositsPage key={depositView} owner={user.id} initial={depositView} />
+          )}
+        </section>
       )}
 
       {activeTab === 'settings' && (
