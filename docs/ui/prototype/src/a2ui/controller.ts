@@ -19,7 +19,7 @@ import type {
 } from '../types/billbox';
 
 export const BILLBOX_SURFACE_ID = 'billbox-web';
-export const BILLBOX_CATALOG_ID = 'https://billbox.ducanhdev2k.dpdns.org/catalogs/billbox/v1/catalog.json';
+export const BILLBOX_CATALOG_ID = 'https://example.org/catalogs/billbox/v1/catalog.json';
 
 const BILLBOX_CUSTOM_COMPONENTS: ReactCatalogComponent[] = [
   BillBoxShell,
