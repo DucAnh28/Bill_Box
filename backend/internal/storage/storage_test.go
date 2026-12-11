@@ -77,9 +77,22 @@ func TestLocalFileStoreSaveReadDeleteAndPathTraversal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Save failed: %v", err)
 	}
-	wantRel := userID.String() + "/" + attID.String() + ".webp"
-	if stored.RelPath != wantRel {
-		t.Fatalf("RelPath = %q, want %q", stored.RelPath, wantRel)
+	legacy := userID.String() + "/" + attID.String() + ".webp"
+	if _, err := store.ResolvePath(legacy); err != nil {
+		t.Fatalf("legacy path rejected: %v", err)
+	}
+	wantRel := stored.RelPath
+	parts := strings.Split(wantRel, "/")
+	if len(parts) != 3 || parts[0] != userID.String() || !strings.HasSuffix(parts[2], "_"+attID.String()+".webp") {
+		t.Fatalf("unexpected yearly path: %q", wantRel)
+	}
+	stamp := strings.TrimSuffix(parts[2], "_"+attID.String()+".webp")
+	uploaded, err := time.ParseInLocation("2006-01-02_15-04-05", stamp, time.FixedZone("VN", 7*3600))
+	if err != nil || uploaded.Format("2006") != parts[1] || time.Since(uploaded).Abs() > time.Minute {
+		t.Fatalf("invalid Vietnam upload time: %q", wantRel)
+	}
+	if _, err := store.ResolvePath(userID.String() + "/2026/12/11/" + attID.String() + ".webp"); err != nil {
+		t.Fatalf("legacy dated path rejected: %v", err)
 	}
 	if stored.MimeType != "image/webp" || stored.ByteSize != int64(len(payload)) {
 		t.Fatalf("unexpected metadata: %+v", stored)
@@ -98,6 +111,8 @@ func TestLocalFileStoreSaveReadDeleteAndPathTraversal(t *testing.T) {
 	badPaths := []string{
 		"",
 		"../etc/passwd",
+		userID.String() + "/2025/2026-12-11_08-50-31_" + attID.String() + ".webp",
+		userID.String() + "/2026/02/31/" + attID.String() + ".webp",
 		userID.String() + "/../../secret.webp",
 		"/" + wantRel,
 		userID.String() + "\\" + attID.String() + ".webp",
