@@ -53,7 +53,7 @@ When working on the Windows Laptop in PowerShell 5.1, follow these rules strictl
 1. **`pnpm.cmd` instead of `pnpm`:** Windows PowerShell ExecutionPolicy blocks `pnpm.ps1`. Always run `pnpm.cmd` (for example, `pnpm.cmd --dir web install`, `pnpm.cmd --dir web run typecheck`, `pnpm.cmd --dir web run build`).
 2. **PowerShell 5.1 Chaining:** Do NOT use POSIX `&&` or `||`. Use `;` and check `$LASTEXITCODE` / `$?`.
 3. **Pure-Go Only (`CGO_ENABLED=0`):** No `gcc` or `cl.exe` exists on the laptop. Set `$env:CGO_ENABLED='0'` for every Go command (`go test`, `go build`, `go mod tidy`). Never introduce CGO-dependent Go packages (no `mattn/go-sqlite3`, `chai2010/webp`, `h2non/bimg`, etc.).
-4. **Android APK Builds Are Laptop-Only:** Use `scripts/build-apk-debug.ps1`, which resolves `JAVA_HOME=$env:USERPROFILE\.jdks\jbr-21.0.11` and `ANDROID_HOME=D:\Programs\SDK`.
+4. **Android debug APK builds are laptop-only. Release APKs are built and published by GitHub Actions.** For debug APKs, Use `scripts/build-apk-debug.ps1`, which resolves `JAVA_HOME=$env:USERPROFILE\.jdks\jbr-21.0.11` and `ANDROID_HOME=D:\Programs\SDK`.
 5. **UTF-8 Commit & PR Text:** Never pass accented Vietnamese strings directly in PowerShell 5.1 CLI flags (`git commit -m`, `gh pr create --body`). Always use UTF-8 no-BOM files (`git commit -F`, `gh pr ... --body-file`) and run `node scripts/check-text-encoding.mjs`.
 
 ---
