@@ -40,6 +40,13 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Verify Android version and release rules
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          node --test scripts/android-release.test.mjs
+          node scripts/android-version.mjs "$BASE_SHA"
+
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
         with:
