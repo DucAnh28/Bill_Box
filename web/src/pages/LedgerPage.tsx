@@ -955,7 +955,7 @@ export function LedgerPage({
                       }}>
                       <time dateTime={tx.occurredAt}>{groupBy === 'day' ? toVietnamDateTimeLocalValue(tx.occurredAt).slice(11, 16) : toVietnamDateTimeLocalValue(tx.occurredAt).slice(5, 10).split('-').reverse().join('/')}</time>
                       <span className="min-w-0 flex-1 text-left">
-                        <strong className="block truncate">{tx.merchantOrCounterparty || 'Chưa có đối tác'}</strong>
+                        <strong className="block truncate max-md:max-w-[11.5rem]">{tx.merchantOrCounterparty || 'Chưa có đối tác'}</strong>
                         <small className="block truncate font-medium">{tx.status === 'draft_ai' ? 'Nháp AI · ' : ''}{categoryById.get(tx.categoryId ?? '')?.name ?? 'Chưa phân loại'}</small>
                         {tx.note?.trim() && (
                           <small className="block truncate">{tx.note}</small>
