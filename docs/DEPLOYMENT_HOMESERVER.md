@@ -9,7 +9,7 @@
 - **Container:** Single `alpine:3.21` non-root container running the statically linked `CGO_ENABLED=0` Go binary (`/bin/billbox`) with embedded React SPA assets (~25 MB RAM idle).
 - **Port Binding:** Bound strictly to loopback `127.0.0.1:8095:8095` (never `0.0.0.0:8095`). External ingress passes exclusively through Cloudflare Zero Trust Tunnel.
 - **Public Hostname:** `https://billbox.ducanhdev2k.dpdns.org` → Cloudflare Tunnel → `http://127.0.0.1:8095`.
-- **Database:** Self-hosted `postgres:19-alpine` container (`billbox-postgres`) persisted in Docker volume `billbox_pgdata` mounted at `/var/lib/postgresql` (PostgreSQL 18+/19 official layout). The PostgreSQL port stays internal to Docker Compose (not published to host) and uses `POSTGRES_DB=billbox`, `POSTGRES_USER=billbox`, `DB_SCHEMA=billbox_prod`, and `DB_SIMPLE_PROTOCOL=false`. (If pointing HomeServer at an external Supabase pooler instead, set `DATABASE_URL=...:6543/...` and `DB_SIMPLE_PROTOCOL=true`.)
+- **Database:** BillBox connects to the existing PostgreSQL instance on the external `postgres_shared` Docker network. The shared database stack owns storage, backups and upgrades.
 - **AI Gateway (`9router`):** Local OpenAI-compatible proxy on port `20128` (`AI_BASE_URL=http://host.docker.internal:20128/v1` or host networking, `AI_MODEL=gemini/gemini-3.5-flash-lite`).
 - **Email & Cold Storage (`gog`):** Uses host `gog` CLI (`gog gmail` for invite emails, `gog drive` for background cold receipt sync and on-demand reload under `GDRIVE_ROOT_FOLDER=BillBox`).
 
@@ -21,23 +21,19 @@ On HomeServer:
 
 ```bash
 cd /home/ducanh/.openclaw/workspace/projects-github/Bill_Box
-cp .env.example .env
+test -e .env || cp .env.example .env
 chmod 600 .env
 ```
 
-Edit `.env` with production values (keep `POSTGRES_PASSWORD` URL-safe, e.g., generated via `openssl rand -hex 24`, and `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD` for the initial admin account on first boot):
+Set the production database URL and initial admin credentials in `.env`.
 
 ```env
 PORT=8095
 APP_BASE_URL=https://billbox.ducanhdev2k.dpdns.org
 
-# Self-hosted Docker Postgres (billbox-postgres)
-POSTGRES_IMAGE=postgres:19-alpine
-POSTGRES_DB=billbox
-POSTGRES_USER=billbox
-POSTGRES_PASSWORD=<openssl-rand-hex-24>
-DATABASE_URL=
-DB_SCHEMA=billbox_prod
+# Use the credentials and schema provisioned in the shared database.
+DATABASE_URL=postgresql://<user>:<encoded-password>@postgres-shared:5432/<database>
+DB_SCHEMA=billbox
 DB_SIMPLE_PROTOCOL=false
 
 JWT_SECRET=<openssl-rand-hex-32>
@@ -65,33 +61,31 @@ GDRIVE_ROOT_FOLDER=BillBox
 ## 3. Build, Deploy & Verify
 
 ```bash
-# Pull latest main branch & latest Postgres patch image
+# Pull the production Compose file and verify prerequisites
 git pull --ff-only origin main
-docker compose pull postgres
+docker network inspect postgres_shared >/dev/null
+docker compose config -q
 
 # Build BillBox image (Node builds web/dist -> Go CGO_ENABLED=0 embeds it -> Alpine runtime)
 docker compose build
 
-# Start postgres (initializes billbox user/DB & waits healthy) then billbox in detached mode
-docker compose up -d
+# Start BillBox and wait for API and database readiness
+docker compose up -d --wait
 
 # Check container health and memory usage
 docker compose ps
-docker stats --no-stream billbox billbox-postgres
+docker stats --no-stream billbox postgres-shared
 
 # Smoke check local health endpoint
 curl -s http://127.0.0.1:8095/api/v1/health
 ```
 
-Expected health response once PostgreSQL is healthy and `billbox_prod` migrations have run:
+Expected health response once PostgreSQL is healthy and the configured schema migrations have run:
 ```json
-{"status":"ok","app":"BillBox","dbSchema":"billbox_prod","dbConnected":true}
+{"status":"ok","app":"BillBox","dbSchema":"billbox","dbConnected":true}
 ```
 
-### Backup & Minor Image Updates
-
-- **Backup logical SQL dump:** `docker compose exec -T postgres pg_dump -U billbox -d billbox > "billbox-backup-$(date +%F).sql"`
-- **Apply minor Postgres security patches cleanly:** `docker compose pull postgres && docker compose up -d postgres` (never jump major PostgreSQL versions blindly without `pg_dumpall` / `pg_upgrade` migration).
+Manage backups and PostgreSQL updates in the shared database stack.
 
 ---
 

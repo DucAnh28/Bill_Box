@@ -13,7 +13,7 @@ BillBox is developed and operated across two strictly separated machines. Respec
 | Machine | Workspace Path | Responsibility | Tooling Rules |
 | :--- | :--- | :--- | :--- |
 | **Laptop Windows** (Primary Dev & Android Build Host) | `D:\Workspace\PersonalProject\Bill_Box` | Primary development, unit & integration testing, PR authoring, and **exclusive** machine for Android `.apk` debug builds. | `JAVA_HOME=$env:USERPROFILE\.jdks\jbr-21.0.11`, `ANDROID_HOME=D:\Programs\SDK`. No local C compiler (`gcc` / `cl.exe`) — always use `CGO_ENABLED=0`. |
-| **HomeServer** (Production Runtime Host) | `/home/ducanh/.openclaw/workspace/projects-github/Bill_Box` | Production runtime executing the ~25 MB RAM `CGO_ENABLED=0` Go binary + self-hosted `postgres:19-alpine` container via Docker Compose on `127.0.0.1:8095`, exposed via Cloudflare Zero Trust Tunnel (`billbox.ducanhdev2k.dpdns.org`). Integrates with local `9router` (`:20128`) and `gog` (`gmail` + `drive`). | **NEVER** install or configure Android SDK, JDK, or Gradle on HomeServer. |
+| **HomeServer** (Production Runtime Host) | `/home/ducanh/.openclaw/workspace/projects-github/Bill_Box` | Production runtime executing the ~25 MB RAM `CGO_ENABLED=0` Go binary connected to shared PostgreSQL on the `postgres_shared` network via Docker Compose on `127.0.0.1:8095`, exposed via Cloudflare Zero Trust Tunnel (`billbox.ducanhdev2k.dpdns.org`). Integrates with local `9router` (`:20128`) and `gog` (`gmail` + `drive`). | **NEVER** install or configure Android SDK, JDK, or Gradle on HomeServer. |
 
 ---
 
@@ -70,7 +70,7 @@ Bill_Box/
 ├── GLOSSARY.md                 # Domain entities, enums & state machines
 ├── .env.example                # Documented runtime configuration template
 ├── Dockerfile                  # Multi-stage Node + CGO_ENABLED=0 Go + Alpine build
-├── docker-compose.yml          # HomeServer compose: billbox (127.0.0.1:8095) + postgres:19-alpine
+├── docker-compose.yml          # HomeServer compose: billbox (127.0.0.1:8095) on postgres_shared
 ├── backend/                    # Pure-Go single binary API + embedded SPA server
 │   ├── cmd/billbox/            # Main entrypoint
 │   ├── internal/
