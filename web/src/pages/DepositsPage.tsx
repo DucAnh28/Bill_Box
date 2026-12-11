@@ -21,6 +21,7 @@ import {
 import { syncDepositReminders } from '../lib/depositReminders';
 import { isNativeAndroid } from '../lib/mobile';
 import { formatVnd, formatVndInput } from '../lib/format';
+import { PlusIcon } from '../components/Icons';
 
 const options: Record<Decision, string> = {
   compound: 'Gửi tiếp cả gốc và lãi',
@@ -367,13 +368,14 @@ export function DepositsPage({
         <h2 className="font-display text-xl font-bold">{view === 'list' ? 'Lịch đáo hạn' : 'Sổ tiền gửi'}</h2>
         {view === 'list' ? (
           <button
-            className="bb-btn-primary px-4 py-2"
+            className="bb-btn-primary min-h-[44px] px-4 py-2"
             onClick={() => {
               setNotice('');
               setView('new');
             }}
           >
-            + Mở sổ tiền gửi
+            <PlusIcon size={16} />
+            <span>Mở sổ tiền gửi</span>
           </button>
         ) : (
           <button className={button} onClick={() => setView('list')}>
