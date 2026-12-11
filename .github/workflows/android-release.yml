@@ -1,0 +1,139 @@
+name: Android APK Release
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-release.yml'
+      - 'web/android/VERSION'
+      - 'scripts/android-release*'
+      - 'scripts/android-version.mjs'
+  workflow_run:
+    workflows: ['BillBox CI']
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.version.outputs.build }}
+      sha: ${{ steps.version.outputs.sha }}
+      version: ${{ steps.version.outputs.version }}
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+      - id: version
+        name: Select the verified commit and APK version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          version=$(tr -d '\r\n' < web/android/VERSION)
+          code=$(node scripts/android-version.mjs)
+          build=true
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            if [[ "$sha" != "$(git rev-parse origin/main)" ]]; then
+              build=false
+            else
+              gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+              build=$(node scripts/android-release-plan.mjs "$RUNNER_TEMP/releases.json" "$version" "$sha")
+            fi
+          fi
+          printf 'build=%s\nsha=%s\nversion=%s\ncode=%s\n' "$build" "$sha" "$version" "$code" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build release APK
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      CODE: ${{ needs.plan.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v6
+        with:
+          version: '10'
+      - name: Build web assets and Android release variant
+        run: |
+          set -euo pipefail
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web run build
+          pnpm --dir web exec cap sync android
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          bash web/android/gradlew -p web/android assembleRelease "-PbillboxVersionName=$VERSION" "-PbillboxVersionCode=$CODE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: billbox-unsigned
+          path: web/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Sign and publish to GitHub Releases
+    needs: [plan, build]
+    if: github.event_name == 'workflow_run'
+    environment: android-release
+    permissions:
+      contents: write
+    concurrency:
+      group: billbox-android-publish
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    env:
+      SHA: ${{ needs.plan.outputs.sha }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      CODE: ${{ needs.plan.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: billbox-unsigned
+          path: unsigned
+      - name: Sign APK and verify its manifest and certificate
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CERT_SHA256: ${{ vars.ANDROID_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$key"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          apk="billbox-v$VERSION.apk"
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias billbox --ks-pass env:STORE_PASS --out "$apk" unsigned/app-release-unsigned.apk
+          "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/certs.txt"
+          grep -Fix "Signer #1 certificate SHA-256 digest: $CERT_SHA256" "$RUNNER_TEMP/certs.txt"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/manifest.txt"
+          grep -F "package: name='app.ducanh.billbox' versionCode='$CODE' versionName='$VERSION'" "$RUNNER_TEMP/manifest.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/manifest.txt"; then exit 1; fi
+      - name: Publish or resume the versioned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/android-release-publish.sh

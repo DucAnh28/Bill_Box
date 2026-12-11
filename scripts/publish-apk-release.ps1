@@ -18,9 +18,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Invalid Android version' }
     if ($VersionCode -and $VersionCode -ne [int]$code) { throw 'VersionCode must match the release version' }
     if ($Publish) {
-        node scripts/android-release-watch.mjs $VersionName $Notes
-        if ($LASTEXITCODE -ne 0) { throw 'Release check failed' }
-        return
+        throw 'GitHub Actions publishes signed releases after a version change reaches main. Omit -Publish for a local build.'
     }
     $env:JAVA_HOME = Join-Path $env:USERPROFILE '.jdks\jbr-21.0.11'
     if (!$env:ANDROID_HOME) { $env:ANDROID_HOME = 'D:\Programs\SDK' }
