@@ -1,13 +1,6 @@
 name: Android APK Release
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - '.github/workflows/android-release.yml'
-      - 'web/android/VERSION'
-      - 'scripts/android-release*'
-      - 'scripts/android-version.mjs'
   workflow_run:
     workflows: ['BillBox CI']
     types: [completed]
@@ -19,11 +12,10 @@ permissions:
 jobs:
   plan:
     if: >-
-      github.event_name == 'pull_request' ||
-      (github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     outputs:
       build: ${{ steps.version.outputs.build }}
@@ -33,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
       - id: version
         name: Select the verified commit and APK version
@@ -44,14 +36,10 @@ jobs:
           sha=$(git rev-parse HEAD)
           version=$(tr -d '\r\n' < web/android/VERSION)
           code=$(node scripts/android-version.mjs)
-          build=true
-          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
-            if [[ "$sha" != "$(git rev-parse origin/main)" ]]; then
-              build=false
-            else
-              gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
-              build=$(node scripts/android-release-plan.mjs "$RUNNER_TEMP/releases.json" "$version" "$sha")
-            fi
+          build=false
+          if [[ "$sha" == "$(git rev-parse origin/main)" ]]; then
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+            build=$(node scripts/android-release-plan.mjs "$RUNNER_TEMP/releases.json" "$version" "$sha")
           fi
           printf 'build=%s\nsha=%s\nversion=%s\ncode=%s\n' "$build" "$sha" "$version" "$code" >> "$GITHUB_OUTPUT"
 
