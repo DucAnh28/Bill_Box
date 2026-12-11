@@ -61,6 +61,7 @@ export function ReceiptImagePreview({
     if (!lightboxOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         setLightboxOpen(false);
       }
     };

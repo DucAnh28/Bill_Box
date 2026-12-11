@@ -10,18 +10,14 @@ import type {
 import {
   ApiError,
   createTransaction,
-  deleteTransaction,
   listTransactions,
   lookupCounterpartyRule,
-  updateTransaction,
 } from '../lib/api';
 import {
   formatCounterpartyAccount,
-  formatDateShortVi,
   formatDateTimeVi,
   formatSignedNetVnd,
   formatSignedVnd,
-  formatVnd,
   fromVietnamDateTimeLocalValue,
   parsePositiveVndInput,
   toVietnamDateTimeLocalValue,
@@ -35,9 +31,9 @@ import {
   PlusIcon,
   RefreshIcon,
   SearchIcon,
-  TrashIcon,
 } from '../components/Icons';
-import { ReceiptImagePreview } from '../components/ReceiptImagePreview';
+import { TransactionDetails } from '../components/TransactionDetails';
+import { LedgerDetailPanel } from '../components/LedgerDetailPanel';
 
 interface LedgerPageProps {
   openDeposits: (view: string) => void;
@@ -96,18 +92,7 @@ export function LedgerPage({
 
   // Detail inspector state
   const [selectedId, setSelectedId] = useState<string>(initialSelectedTxId ?? '');
-  const [editType, setEditType] = useState<TransactionType>('expense');
-  const [editAmount, setEditAmount] = useState<string>('');
-  const [editCategoryId, setEditCategoryId] = useState<string>('');
-  const [editMerchant, setEditMerchant] = useState<string>('');
-  const [editCounterpartyBank, setEditCounterpartyBank] = useState<string>('');
-  const [editCounterpartyAccount, setEditCounterpartyAccount] = useState<string>('');
-  const [editOccurredAt, setEditOccurredAt] = useState<string>('');
-  const [editNote, setEditNote] = useState<string>('');
-  const [editError, setEditError] = useState<string | null>(null);
-  const [savingEdit, setSavingEdit] = useState<boolean>(false);
-  const [confirmingDelete, setConfirmingDelete] = useState<boolean>(false);
-
+  const [savingEdit, setSavingEdit] = useState(false);
   // Debounce search query
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -197,34 +182,12 @@ export function LedgerPage({
     }
   };
 
-  const inspector = useRef<HTMLElement>(null);
-  const opener = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    const panel = inspector.current;
-    if (opener.current && panel?.getClientRects().length && matchMedia('(max-width: 767px)').matches) {
-      panel.focus({ preventScroll: true });
-      panel.scrollIntoView({ block: 'start' });
-    }
-  }, [selectedId]);
+  const closeDetails = () => setSelectedId('');
 
   const selectedTx = useMemo(
     () => transactions.find((t) => t.id === selectedId) ?? null,
     [transactions, selectedId],
   );
-
-  useEffect(() => {
-    if (!selectedTx) return;
-    setEditType(selectedTx.type);
-    setEditAmount(String(selectedTx.amountVnd));
-    setEditCategoryId(selectedTx.categoryId ?? '');
-    setEditMerchant(selectedTx.merchantOrCounterparty);
-    setEditCounterpartyBank(selectedTx.counterpartyBank ?? '');
-    setEditCounterpartyAccount(selectedTx.counterpartyAccount ?? '');
-    setEditOccurredAt(toVietnamDateTimeLocalValue(selectedTx.occurredAt));
-    setEditNote(selectedTx.note);
-    setEditError(null);
-    setConfirmingDelete(false);
-  }, [selectedTx]);
 
   // Lookup learned counterparty rule & auto-fill unedited fields while typing full STK in Quick Entry.
   useEffect(() => {
@@ -302,11 +265,6 @@ export function LedgerPage({
     [categories, newType],
   );
 
-  const editCategories = useMemo(
-    () => categories.filter((c) => c.type === editType),
-    [categories, editType],
-  );
-
   const handleToggleCreateForm = () => {
     setShowCreateForm((prev) => {
       const opening = !prev;
@@ -328,16 +286,6 @@ export function LedgerPage({
       const cat = categoryById.get(newCategoryId);
       if (cat && cat.type !== nextType) {
         setNewCategoryId('');
-      }
-    }
-  };
-
-  const handleEditTypeChange = (nextType: TransactionType) => {
-    setEditType(nextType);
-    if (editCategoryId) {
-      const cat = categoryById.get(editCategoryId);
-      if (cat && cat.type !== nextType) {
-        setEditCategoryId('');
       }
     }
   };
@@ -388,84 +336,11 @@ export function LedgerPage({
     }
   };
 
-  const submitEdit = async (confirmDraft: boolean) => {
-    if (!selectedTx) return;
-    setEditError(null);
-
-    const parsedAmount = parsePositiveVndInput(editAmount);
-    if (parsedAmount === null) {
-      setEditError('Số tiền phải là số nguyên dương lớn hơn 0 VND.');
-      return;
-    }
-
-    setSavingEdit(true);
-    try {
-      const wasDraft = selectedTx.status === 'draft_ai';
-      const resp = await updateTransaction(selectedTx.id, {
-        type: editType,
-        amountVnd: parsedAmount,
-        categoryId: editCategoryId ? editCategoryId : null,
-        merchantOrCounterparty: editMerchant.trim(),
-        counterpartyBank: editCounterpartyBank.trim(),
-        counterpartyAccount: editCounterpartyAccount.trim(),
-        note: editNote.trim(),
-        occurredAt: fromVietnamDateTimeLocalValue(editOccurredAt),
-        ...(confirmDraft && wasDraft ? { status: 'confirmed' as const } : {}),
-      });
-
-      setTransactions((prev) =>
-        prev.map((item) => (item.id === resp.transaction.id ? resp.transaction : item)),
-      );
-      if (confirmDraft && wasDraft) {
-        onDraftCountDelta(-1);
-        onNotify('success', 'Đã lưu chỉnh sửa và xác nhận giao dịch vào sổ.');
-      } else {
-        onNotify('success', 'Đã cập nhật giao dịch.');
-      }
-    } catch (err) {
-      setEditError(err instanceof ApiError ? err.message : 'Không thể cập nhật giao dịch.');
-    } finally {
-      setSavingEdit(false);
-    }
-  };
-
-  const handleSaveEditSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    void submitEdit(selectedTx?.status === 'draft_ai');
-  };
-
-  const handleDeleteSelected = async () => {
-    if (!selectedTx) return;
-    if (!confirmingDelete) {
-      setConfirmingDelete(true);
-      return;
-    }
-
-    setSavingEdit(true);
-    setEditError(null);
-    try {
-      const wasDraft = selectedTx.status === 'draft_ai';
-      await deleteTransaction(selectedTx.id);
-      setTransactions((prev) => prev.filter((item) => item.id !== selectedTx.id));
-      setSelectedId('');
-      setConfirmingDelete(false);
-      if (wasDraft) {
-        onDraftCountDelta(-1);
-      }
-      onNotify('info', 'Đã xóa giao dịch khỏi sổ.');
-    } catch (err) {
-      setEditError(err instanceof ApiError ? err.message : 'Không thể xóa giao dịch.');
-    } finally {
-      setSavingEdit(false);
-    }
-  };
-
   const today = toVietnamDateTimeLocalValue().slice(0, 10);
   const yesterday = toVietnamDateTimeLocalValue(new Date(Date.now() - 86400000).toISOString()).slice(0, 10);
   const groups = useMemo(() => groupJournal(transactions, groupBy), [transactions, groupBy]);
 
   const parsedNewPreview = parsePositiveVndInput(newAmount);
-  const parsedEditPreview = parsePositiveVndInput(editAmount);
 
   return (
     <div className="flex min-w-0 flex-col gap-4 px-4 py-5 md:px-7 md:py-6">
@@ -949,10 +824,7 @@ export function LedgerPage({
                 {Array.from(groups, ([key, rows]) => {
                   const entries = rows.map(tx => (
                     <button type="button" key={tx.id} className="journal-entry" aria-pressed={selectedId === tx.id}
-                      onClick={(event) => {
-                        opener.current = event.currentTarget;
-                        setSelectedId(selectedId === tx.id ? '' : tx.id);
-                      }}>
+                      onClick={() => setSelectedId(selectedId === tx.id ? '' : tx.id)}>
                       <time dateTime={tx.occurredAt}>{groupBy === 'day' ? toVietnamDateTimeLocalValue(tx.occurredAt).slice(11, 16) : toVietnamDateTimeLocalValue(tx.occurredAt).slice(5, 10).split('-').reverse().join('/')}</time>
                       <span className="min-w-0 flex-1 text-left">
                         <strong className="block truncate max-md:max-w-[11.5rem]">{tx.merchantOrCounterparty || 'Chưa có đối tác'}</strong>
@@ -999,264 +871,31 @@ export function LedgerPage({
 
         {/* Right Detail Inspector Pane */}
         {selectedTx && (
-          <aside ref={inspector} tabIndex={-1}
-            aria-label="Chi tiết và chỉnh sửa giao dịch"
-            className="bb-card flex min-w-0 flex-col gap-4 p-5"
-          >
-            <div className="flex items-start justify-between gap-2 border-b border-[#EAE2D6] pb-3">
-              <div className="min-w-0">
-                <h2 className="font-display text-[18px] font-bold text-[#3A3142]">
-                  Chi tiết giao dịch
-                </h2>
-                <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <span
-                    className={`inline-flex rounded-full px-2.5 py-0.5 text-[12px] font-bold ${
-                      selectedTx.status === 'confirmed'
-                        ? 'bg-[#E2F0E8] text-[#2F7559]'
-                        : 'bg-[#F5EAD4] text-[#86592A]'
-                    }`}
-                  >
-                    {selectedTx.status === 'confirmed' ? 'Đã xác nhận' : 'Nháp AI (draft_ai)'}
-                  </span>
-                  <span className="bb-num text-[12.5px] text-[#6B6175]">
-                    {formatDateShortVi(selectedTx.occurredAt)}
-                  </span>
-                  {selectedTx.status === 'draft_ai' &&
-                    selectedTx.suggestionSource === 'account_memory' && (
-                      <span className="inline-flex rounded-full bg-[#E2F0E8] px-2.5 py-0.5 text-[12px] font-bold text-[#2F7559]">
-                        Gợi ý từ lịch sử STK
-                      </span>
-                    )}
-                </div>
-              </div>
-              <button
-                type="button"
-                aria-label="Đóng khung chi tiết"
-                onClick={() => {
-                  setSelectedId('');
-                  if (opener.current?.getClientRects().length && matchMedia('(max-width: 767px)').matches) {
-                    opener.current.focus({ preventScroll: true });
-                    opener.current.scrollIntoView({ block: 'center' });
-                  }
-                  opener.current = null;
-                }}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#6B6175] hover:bg-[#F5F0E8] hover:text-[#3A3142] cursor-pointer"
-              >
-                <CloseIcon size={17} />
-              </button>
-            </div>
-
-            {editError && (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-[14px] bg-[#F7E6EA] px-3.5 py-3 text-[13.5px] font-semibold text-[#A8475B]"
-              >
-                <AlertIcon size={17} className="mt-0.5 shrink-0" />
-                <span>{editError}</span>
-              </div>
-            )}
-
-            {selectedTx.attachmentId && (
-              <div className="flex min-w-0 flex-col gap-2">
-                <span className="text-[13.5px] font-semibold text-[#4E4557]">
-                  Ảnh biên lai đính kèm
-                </span>
-                <ReceiptImagePreview
-                  attachmentId={selectedTx.attachmentId}
-                  compact
-                  alt={`Ảnh biên lai của ${selectedTx.merchantOrCounterparty || 'giao dịch'}`}
-                />
-              </div>
-            )}
-
-            <form onSubmit={handleSaveEditSubmit} className="flex flex-col gap-3.5" noValidate>
-              <div className="grid grid-cols-2 rounded-full border border-[#DDD2C3] bg-[#F5F0E8] p-1">
-                <button
-                  type="button"
-                  onClick={() => handleEditTypeChange('expense')}
-                  className={`min-h-[38px] rounded-full text-[13.5px] font-bold transition cursor-pointer ${
-                    editType === 'expense' ? 'bg-[#F1D592] text-[#3A3142]' : 'text-[#4E4557]'
-                  }`}
-                >
-                  Khoản chi
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleEditTypeChange('income')}
-                  className={`min-h-[38px] rounded-full text-[13.5px] font-bold transition cursor-pointer ${
-                    editType === 'income' ? 'bg-[#F1D592] text-[#3A3142]' : 'text-[#4E4557]'
-                  }`}
-                >
-                  Khoản thu
-                </button>
-              </div>
-
-              <label className="flex flex-col gap-1.5">
-                <span className="text-[13.5px] font-semibold text-[#4E4557]">Số tiền (VND)</span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  className="bb-input bb-num font-semibold"
-                  value={editAmount}
-                  onChange={(e) => setEditAmount(e.target.value)}
-                  disabled={savingEdit}
-                  required
-                />
-                <span className="bb-num text-[12.5px] text-[#6B6175]">
-                  {parsedEditPreview !== null
-                    ? formatSignedVnd(parsedEditPreview, editType)
-                    : 'Nhập số nguyên dương > 0'}
-                </span>
-              </label>
-
-              <label className="flex flex-col gap-1.5">
-                <span className="text-[13.5px] font-semibold text-[#4E4557]">Danh mục</span>
-                <select
-                  className="bb-input"
-                  value={editCategoryId}
-                  onChange={(e) => setEditCategoryId(e.target.value)}
-                  disabled={savingEdit}
-                >
-                  <option value="">Chưa phân loại (bỏ danh mục)</option>
-                  {editCategories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="flex flex-col gap-1.5">
-                <span className="text-[13.5px] font-semibold text-[#4E4557]">Nơi chi / Đối tác</span>
-                <input
-                  type="text"
-                  className="bb-input"
-                  value={editMerchant}
-                  onChange={(e) => setEditMerchant(e.target.value)}
-                  maxLength={160}
-                  disabled={savingEdit}
-                />
-              </label>
-
-              <label className="flex flex-col gap-1.5">
-                <span className="text-[13.5px] font-semibold text-[#4E4557]">
-                  Thời gian phát sinh (UTC+7)
-                </span>
-                <input
-                  type="datetime-local"
-                  className="bb-input bb-num"
-                  value={editOccurredAt}
-                  onChange={(e) => setEditOccurredAt(e.target.value)}
-                  disabled={savingEdit}
-                  required
-                />
-              </label>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-[13.5px] font-semibold text-[#4E4557]">Ngân hàng nhận</span>
-                  <input
-                    type="text"
-                    className="bb-input"
-                    value={editCounterpartyBank}
-                    onChange={(e) => setEditCounterpartyBank(e.target.value)}
-                    placeholder="TCB, VCB, MB..."
-                    maxLength={32}
-                    disabled={savingEdit}
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-[13.5px] font-semibold text-[#4E4557]">
-                    Số tài khoản nhận (đầy đủ)
-                  </span>
-                  <input
-                    type="text"
-                    className="bb-input bb-num font-semibold"
-                    value={editCounterpartyAccount}
-                    onChange={(e) => setEditCounterpartyAccount(e.target.value)}
-                    placeholder="19036868123456"
-                    maxLength={40}
-                    disabled={savingEdit}
-                  />
-                </label>
-              </div>
-
-              <label className="flex flex-col gap-1.5">
-                <span className="text-[13.5px] font-semibold text-[#4E4557]">Ghi chú</span>
-                <input
-                  type="text"
-                  className="bb-input"
-                  value={editNote}
-                  onChange={(e) => setEditNote(e.target.value)}
-                  maxLength={500}
-                  disabled={savingEdit}
-                />
-              </label>
-
-              <div className="flex flex-col gap-2 pt-1">
-                <button
-                  type="submit"
-                  disabled={savingEdit}
-                  className="bb-btn-primary min-h-[44px] w-full px-4 py-2.5 text-[14.5px]"
-                >
-                  <CheckIcon size={16} />
-                  <span>
-                    {savingEdit
-                      ? 'Đang lưu...'
-                      : selectedTx.status === 'draft_ai'
-                        ? 'Lưu & Xác nhận vào sổ'
-                        : 'Lưu thay đổi'}
-                  </span>
-                </button>
-
-                {selectedTx.status === 'draft_ai' && (
-                  <button
-                    type="button"
-                    disabled={savingEdit}
-                    onClick={() => void submitEdit(false)}
-                    className="bb-btn-secondary min-h-[40px] w-full px-4 py-2 text-[13.5px]"
-                  >
-                    Chỉ lưu sửa (giữ trạng thái nháp)
-                  </button>
-                )}
-
-                <div className="mt-1 border-t border-[#EAE2D6] pt-3">
-                  {confirmingDelete ? (
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        disabled={savingEdit}
-                        onClick={() => void handleDeleteSelected()}
-                        className="bb-btn-danger min-h-[40px] flex-1 px-3.5 py-2 text-[13.5px]"
-                      >
-                        <TrashIcon size={15} />
-                        <span>Xác nhận xóa</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={savingEdit}
-                        onClick={() => setConfirmingDelete(false)}
-                        className="bb-btn-secondary min-h-[40px] px-3.5 py-2 text-[13.5px]"
-                      >
-                        Hủy
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={savingEdit}
-                      onClick={() => setConfirmingDelete(true)}
-                      className="bb-btn-danger min-h-[40px] w-full px-4 py-2 text-[13.5px]"
-                    >
-                      <TrashIcon size={15} />
-                      <span>Xóa giao dịch ({formatVnd(selectedTx.amountVnd)})</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            </form>
-          </aside>
+          <LedgerDetailPanel onClose={closeDetails}>
+            <TransactionDetails
+              key={selectedTx.id}
+              transaction={selectedTx}
+              categories={categories}
+              savingEdit={savingEdit}
+              setSavingEdit={setSavingEdit}
+              onClose={closeDetails}
+              onUpdated={(updated) => {
+                setTransactions(prev => prev.map(item => item.id === updated.id ? updated : item));
+                if (selectedTx.status === 'draft_ai' && updated.status === 'confirmed') {
+                  onDraftCountDelta(-1);
+                  onNotify('success', 'Đã lưu chỉnh sửa và xác nhận giao dịch vào sổ.');
+                } else {
+                  onNotify('success', 'Đã cập nhật giao dịch.');
+                }
+              }}
+              onDeleted={() => {
+                setTransactions(prev => prev.filter(item => item.id !== selectedTx.id));
+                setSelectedId(current => current === selectedTx.id ? '' : current);
+                if (selectedTx.status === 'draft_ai') onDraftCountDelta(-1);
+                onNotify('info', 'Đã xóa giao dịch khỏi sổ.');
+              }}
+            />
+          </LedgerDetailPanel>
         )}
       </div>
     </div>

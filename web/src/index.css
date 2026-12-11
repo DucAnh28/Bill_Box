@@ -1,5 +1,26 @@
 @import "tailwindcss";
 
+.ledger-detail-panel {
+  position: static;
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  background: transparent;
+  color: inherit;
+}
+.ledger-detail-panel:modal {
+  position: fixed;
+  inset: auto 0 0;
+  max-height: calc(100dvh - env(safe-area-inset-top) - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 28px 28px 0 0;
+  background: white;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.ledger-detail-panel::backdrop { background: rgb(58 49 66 / 45%); }
+html:has(.ledger-detail-panel:modal) { overflow: hidden; }
+
 @theme {
   --color-canvas: #FAF7F2;
   --color-sidebar: #F3EDE4;
