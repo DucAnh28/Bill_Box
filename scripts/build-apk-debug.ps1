@@ -59,7 +59,10 @@ try {
 Write-Host '[BillBox Android] Step 3/3: Assembling debug APK via gradlew.bat...' -ForegroundColor Cyan
 Push-Location $AndroidDir
 try {
-    & .\gradlew.bat assembleDebug
+    $apkVersion = (Get-Content -Raw -LiteralPath (Join-Path $AndroidDir 'VERSION')).Trim()
+    $apkCode = & node --input-type=module -e "import {versionCode} from '../../scripts/android-version.mjs'; console.log(versionCode(process.argv[1]))" -- $apkVersion
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & .\gradlew.bat assembleDebug "-PbillboxVersionName=$apkVersion" "-PbillboxVersionCode=$apkCode"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } finally {
     Pop-Location
