@@ -8,6 +8,10 @@ const vndIntFormatter = new Intl.NumberFormat('vi-VN', {
   minimumFractionDigits: 0,
 });
 
+export function formatVndInput(digits: string): string {
+  return digits === '' ? '' : vndIntFormatter.format(BigInt(digits));
+}
+
 const dateTimeFormatter = new Intl.DateTimeFormat('vi-VN', {
   timeZone: VIETNAM_TZ,
   day: '2-digit',

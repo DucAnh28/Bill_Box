@@ -13,6 +13,10 @@ export interface Deposit extends DepositTerm {
   actualInterest: number | null;
 }
 export const maxVnd = 999999999999;
+
+export function activeDepositPrincipal(books: Deposit[]): number {
+  return books.reduce((total, book) => total + (book.decision ? 0 : book.principal), 0);
+}
 export function depositDay(now = new Date()) {
   return new Date(now.getTime() + 7 * 3600000).toISOString().slice(0, 10);
 }

@@ -6,7 +6,8 @@ import type {
   Transaction,
   User,
 } from '../types/api';
-import { ApiError, getDashboardSummary, getHealth, listTransactions } from '../lib/api';
+import { ApiError, getDashboardSummary, getHealth, listDeposits, listTransactions } from '../lib/api';
+import { activeDepositPrincipal } from '../lib/deposits';
 import {
   computeSavingsRate,
   formatDateShortVi,
@@ -23,6 +24,7 @@ import { PiggyBi } from '../components/PiggyBi';
 import {
   AlertIcon,
   ArrowRightIcon,
+  BankIcon,
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -39,6 +41,7 @@ interface OverviewPageProps {
   onDraftCountSync: (count: number) => void;
   onOpenReceipts: () => void;
   onOpenLedger: (transactionId?: string) => void;
+  onOpenDeposits: () => void;
 }
 
 export function OverviewPage({
@@ -49,6 +52,7 @@ export function OverviewPage({
   onDraftCountSync,
   onOpenReceipts,
   onOpenLedger,
+  onOpenDeposits,
 }: OverviewPageProps) {
   const [selectedMonth, setSelectedMonth] = useState<string>(() => getCurrentVietnamMonth());
   const [summary, setSummary] = useState<DashboardSummaryResponse | null>(null);
@@ -56,6 +60,16 @@ export function OverviewPage({
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [hoveredMonth, setHoveredMonth] = useState<string | null>(null);
+  const [depositBalance, setDepositBalance] = useState<number | 'error' | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setDepositBalance(null);
+    listDeposits(controller.signal)
+      .then(books => { if (!controller.signal.aborted) setDepositBalance(activeDepositPrincipal(books)); })
+      .catch(() => { if (!controller.signal.aborted) setDepositBalance('error'); });
+    return () => controller.abort();
+  }, [user.id]);
 
   const loadOverview = useCallback(
     async (month: string, signal?: AbortSignal) => {
@@ -345,6 +359,24 @@ export function OverviewPage({
             </span>
           </article>
         </section>
+
+        <button
+          type="button"
+          onClick={onOpenDeposits}
+          className="bb-card flex w-full items-center gap-3 p-4 text-left hover:bg-[#F5F0E8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:p-5"
+        >
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#F6E3DC] text-accent">
+            <BankIcon size={22} />
+          </span>
+          <span className="grid min-w-0 flex-1 gap-0.5">
+            <span className="font-display text-lg font-bold">Tiền gửi ngân hàng</span>
+            <span className="text-[13px] text-[#6B6175]">Tiền gốc đang gửi hiện tại</span>
+            <strong className="bb-kpi-num text-xl">
+              {depositBalance === null ? 'Đang tải…' : depositBalance === 'error' ? 'Chưa tải được số dư' : formatVnd(depositBalance)}
+            </strong>
+          </span>
+          <ChevronRightIcon size={18} />
+        </button>
 
         {/* Charts Row: 6-month Cashflow + Expense by Category */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

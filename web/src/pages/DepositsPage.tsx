@@ -11,6 +11,7 @@ import {
   listDeposits,
 } from '../lib/api';
 import {
+  activeDepositPrincipal,
   depositDay,
   estimatedInterest,
   maxVnd,
@@ -19,7 +20,7 @@ import {
 } from '../lib/deposits';
 import { syncDepositReminders } from '../lib/depositReminders';
 import { isNativeAndroid } from '../lib/mobile';
-import { formatVnd } from '../lib/format';
+import { formatVnd, formatVndInput } from '../lib/format';
 
 const options: Record<Decision, string> = {
   compound: 'Gửi tiếp cả gốc và lãi',
@@ -46,6 +47,53 @@ function Row({ label, value }: { label: string; value: string }) {
       <span>{label}</span>
       <strong>{value}</strong>
     </div>
+  );
+}
+
+function MoneyField({ label, digits, onChange, allowZero = false }: {
+  label: string;
+  digits: string;
+  onChange: (digits: string) => void;
+  allowZero?: boolean;
+}) {
+  const invalid = digits !== '' && (Number(digits) > maxVnd || (!allowZero && digits === '0'));
+  return (
+    <label className="grid min-w-0 gap-1 text-sm font-semibold">
+      {label}
+      <input
+        required
+        className="bb-input w-full min-w-0"
+        type="text"
+        inputMode="numeric"
+        value={formatVndInput(digits)}
+        ref={input => { input?.setCustomValidity(invalid ? `Nhập từ ${allowZero ? 0 : 1} đến ${formatVnd(maxVnd)}.` : ''); }}
+        onPaste={event => {
+          const text = event.clipboardData.getData('text').trim();
+          if (!/^(?:\d+|\d{1,3}([., ])\d{3}(?:\1\d{3})*)$/.test(text)) event.preventDefault();
+        }}
+        onKeyDown={event => {
+          const input = event.currentTarget;
+          const pos = input.selectionStart;
+          if (pos === null || pos !== input.selectionEnd) return;
+          if (event.key === 'Backspace' && input.value[pos - 1] === '.') input.setSelectionRange(pos - 1, pos - 1);
+          if (event.key === 'Delete' && input.value[pos] === '.') input.setSelectionRange(pos + 1, pos + 1);
+        }}
+        onChange={event => {
+          const input = event.currentTarget;
+          if (/[^\d.,\s]/.test(input.value)) return;
+          const rightDigits = input.value.slice(input.selectionStart ?? input.value.length).replace(/\D/g, '').length;
+          const next = input.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+          const formatted = formatVndInput(next);
+          input.value = formatted;
+          let caret = formatted.length;
+          for (let remaining = rightDigits; remaining > 0 && caret > 0;) {
+            if (formatted[--caret] !== '.') remaining--;
+          }
+          input.setSelectionRange(caret, caret);
+          onChange(next);
+        }}
+      />
+    </label>
   );
 }
 function TermForm({
@@ -143,13 +191,11 @@ function TermForm({
               </label>
             ))}
             {choice && (
-              <Field
+              <MoneyField
                 label="Lãi thực tế ngân hàng trả (₫)"
-                type="number"
-                min="0"
-                max={maxVnd}
-                value={actual}
-                onChange={(e) => setActual(e.target.value)}
+                allowZero
+                digits={actual}
+                onChange={setActual}
               />
             )}
           </>
@@ -161,13 +207,10 @@ function TermForm({
               value={bank}
               onChange={(e) => setBank(e.target.value)}
             />
-            <Field
+            <MoneyField
               label="Tiền gốc (₫)"
-              type="number"
-              min="1"
-              max={maxVnd}
-              value={principal}
-              onChange={(e) => setPrincipal(e.target.value)}
+              digits={principal}
+              onChange={setPrincipal}
             />
           </>
         )}
@@ -254,10 +297,12 @@ export function DepositsPage({
   owner,
   initial,
   back,
+  backLabel = 'Sổ giao dịch',
 }: {
   owner: string;
   initial: string;
   back: () => void;
+  backLabel?: string;
 }) {
   const [view, setView] = useState(initial);
   const [books, setBooks] = useState<Deposit[]>([]);
@@ -320,7 +365,7 @@ export function DepositsPage({
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <button className="text-sm underline" onClick={back}>
-            Sổ giao dịch
+            {backLabel}
           </button>
           <h1 className="font-display text-[22px] font-bold">
             Tiền gửi ngân hàng
@@ -367,9 +412,7 @@ export function DepositsPage({
           <div className={panel}>
             <Row
               label="Tổng tiền gốc đang gửi"
-              value={formatVnd(
-                books.reduce((n, b) => n + (b.decision ? 0 : b.principal), 0),
-              )}
+              value={formatVnd(activeDepositPrincipal(books))}
             />
           </div>
           {!books.length && (
