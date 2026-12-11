@@ -22,6 +22,8 @@ import type {
   UserStatus,
 } from '../types/api';
 
+import type { Decision, Deposit, DepositTerm } from './deposits';
+
 const TOKEN_STORAGE_KEY = 'billbox_auth_token';
 const API_BASE_URL_STORAGE_KEY = 'billbox_api_base_url';
 
@@ -271,6 +273,16 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 
   return parsedBody as T;
+}
+
+export function listDeposits(signal?: AbortSignal) {
+  return request<Deposit[]>('/api/v1/deposits', { signal });
+}
+export function createDeposit(body: DepositTerm) {
+  return request<void>('/api/v1/deposits', { method: 'POST', body });
+}
+export function decideDeposit(id: string, body: { choice: Decision; actual: number; maturity?: string; rateBps?: number }) {
+  return request<void>(`/api/v1/deposits/${id}/decision`, { method: 'POST', body });
 }
 
 /* ---------- Public & Auth APIs ---------- */

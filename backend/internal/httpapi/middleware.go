@@ -36,6 +36,29 @@ func userFromContext(ctx context.Context) (domain.User, bool) {
 	return u, ok
 }
 
+func capacitorCORS(next http.Handler) http.Handler {
+	const capacitorOrigin = "https://localhost"
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		headers := w.Header()
+		headers.Add("Vary", "Origin")
+		if req.Method == http.MethodOptions {
+			headers.Add("Vary", "Access-Control-Request-Method")
+		}
+
+		origins := req.Header.Values("Origin")
+		if len(origins) == 1 && origins[0] == capacitorOrigin {
+			headers.Set("Access-Control-Allow-Origin", capacitorOrigin)
+			if req.Method == http.MethodOptions && req.Header.Get("Access-Control-Request-Method") != "" {
+				headers.Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE")
+				headers.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		next.ServeHTTP(w, req)
+	})
+}
+
 func requireAuth(authSvc *auth.Service) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
