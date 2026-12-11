@@ -279,7 +279,7 @@ export async function saveDailyReminder(
       {
         id: DAILY_REMINDER_NOTIFICATION_ID,
         title: 'BillBox nhắc nhẹ bạn',
-        body: 'Nhớ ghi lại hoặc chụp ảnh hóa đơn chi tiêu hôm nay cùng Bi nhé!',
+        body: 'Nhớ ghi lại hóa đơn chi tiêu hôm nay cùng mình nhé!',
         smallIcon: 'ic_stat_billbox',
         iconColor: '#B0574C',
         autoCancel: true,
