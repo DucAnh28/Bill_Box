@@ -59,7 +59,7 @@ export function OverviewPage({
   const [recentTransactions, setRecentTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const [hoveredMonth, setHoveredMonth] = useState<string | null>(null);
+  const [chartMonth, setChartMonth] = useState<string | null>(null);
   const [depositBalance, setDepositBalance] = useState<number | 'error' | null>(null);
 
   useEffect(() => {
@@ -83,6 +83,7 @@ export function OverviewPage({
         ]);
         if (signal?.aborted) return;
         setSummary(summaryResp);
+        setChartMonth(null);
         setRecentTransactions(recentResp.transactions);
         onDraftCountSync(summaryResp.draftCount);
         if (healthResp) {
@@ -136,7 +137,7 @@ export function OverviewPage({
     [expenseByCategory],
   );
 
-  const activeHoverPoint = cashflow6m.find((pt) => pt.month === hoveredMonth) ?? null;
+  const chartPoint = cashflow6m.find((pt) => pt.month === chartMonth) ?? cashflow6m[cashflow6m.length - 1];
   const currentVnMonth = getCurrentVietnamMonth();
   const isCurrentMonth = selectedMonth === currentVnMonth;
 
@@ -403,23 +404,22 @@ export function OverviewPage({
               </div>
             </div>
 
-            <div className="relative min-w-0">
-              {activeHoverPoint && (
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#DDD2C3] bg-[#F5F0E8] px-3.5 py-2 text-[13px]">
-                  <strong className="font-bold text-[#3A3142]">
-                    {formatMonthLabelVi(activeHoverPoint.month)}
-                  </strong>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="bb-num font-bold text-[#2F7559]">
-                      Thu: +{formatVnd(activeHoverPoint.incomeVnd)}
-                    </span>
-                    <span className="bb-num font-bold text-[#A8475B]">
-                      Chi: -{formatVnd(activeHoverPoint.expenseVnd)}
-                    </span>
-                    <span className="bb-num font-bold text-[#3A3142]">
-                      Ròng: {formatSignedNetVnd(activeHoverPoint.incomeVnd - activeHoverPoint.expenseVnd)}
-                    </span>
-                  </div>
+            <div className="@container min-w-0">
+              {chartPoint && (
+                <div className="mb-2 rounded-[14px] bg-surface-muted px-3.5 py-2 text-[13px]">
+                  <strong>{formatMonthLabelVi(chartPoint.month)}</strong>
+                  <dl className="mt-1 grid gap-x-3 gap-y-0.5 @min-[34rem]:grid-cols-3">
+                    {[
+                      ['Thu', formatSignedNetVnd(chartPoint.incomeVnd), 'text-income'],
+                      ['Chi', formatSignedNetVnd(-chartPoint.expenseVnd), 'text-expense'],
+                      ['Ròng', formatSignedNetVnd(chartPoint.incomeVnd - chartPoint.expenseVnd), 'text-ink'],
+                    ].map(([label, value, color]) => (
+                      <div key={label} className="flex justify-between gap-2 @min-[34rem]:flex-col @min-[34rem]:gap-0">
+                        <dt className="text-muted">{label}</dt>
+                        <dd className={`bb-num whitespace-nowrap font-bold ${color}`}>{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
                 </div>
               )}
 
@@ -431,7 +431,7 @@ export function OverviewPage({
                 <svg
                   viewBox="0 0 460 196"
                   className="block h-auto w-full"
-                  role="img"
+                  role="group"
                   aria-label="Biểu đồ cột dòng tiền 6 tháng"
                 >
                   {[0.25, 0.5, 0.75, 1].map((ratio) => {
@@ -469,17 +469,25 @@ export function OverviewPage({
                       pt.incomeVnd > 0 ? Math.max(4, Math.round((pt.incomeVnd / maxBarVnd) * 124)) : 0;
                     const expH =
                       pt.expenseVnd > 0 ? Math.max(4, Math.round((pt.expenseVnd / maxBarVnd) * 124)) : 0;
-                    const active = hoveredMonth === pt.month;
+                    const active = chartPoint?.month === pt.month;
 
                     return (
                       <g
                         key={pt.month}
                         className="cursor-pointer"
-                        onMouseEnter={() => setHoveredMonth(pt.month)}
-                        onMouseLeave={() => setHoveredMonth(null)}
-                        onClick={() =>
-                          setHoveredMonth((prev) => (prev === pt.month ? null : pt.month))
-                        }
+                        role="button"
+                        tabIndex={0}
+                        aria-label={formatMonthLabelVi(pt.month)}
+                        aria-pressed={active}
+                        onMouseEnter={() => setChartMonth(pt.month)}
+                        onFocus={() => setChartMonth(pt.month)}
+                        onClick={() => setChartMonth(pt.month)}
+                        onKeyDown={event => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            setChartMonth(pt.month);
+                          }
+                        }}
                       >
                         <rect
                           x={groupX - 6}
