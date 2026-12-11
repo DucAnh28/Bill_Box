@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"github.com/DucAnh28/Bill_Box/backend/internal/db"
 	"io"
 	"mime"
 	"net/http"
@@ -26,6 +27,7 @@ type DBHealthChecker interface {
 
 // Dependencies holds the runtime services mounted into the HTTP router.
 type Dependencies struct {
+	Deposits   *db.Store
 	DBHealth   DBHealthChecker
 	Auth       *auth.Service
 	Ledger     *ledger.Service
@@ -56,6 +58,7 @@ func NewRouter(cfg config.Config, deps Dependencies) http.Handler {
 	r.Use(middleware.Timeout(30 * time.Second))
 
 	r.Route("/api", func(api chi.Router) {
+		api.Use(capacitorCORS)
 		api.Route("/v1", func(v1 chi.Router) {
 			v1.Get("/health", func(w http.ResponseWriter, req *http.Request) {
 				connected := false
@@ -78,6 +81,7 @@ func NewRouter(cfg config.Config, deps Dependencies) http.Handler {
 			v1.Group(func(authed chi.Router) {
 				authed.Use(requireAuth(deps.Auth))
 				authed.Get("/auth/me", handleMe())
+				authed.Route("/deposits", func(r chi.Router) { depositRoutes(r, deps.Deposits) })
 
 				authed.Group(func(ledgerGroup chi.Router) {
 					ledgerGroup.Use(requireLedger(deps.Ledger))
@@ -99,6 +103,7 @@ func NewRouter(cfg config.Config, deps Dependencies) http.Handler {
 					receiptGroup.Use(requireReceipts(deps.Receipts))
 					receiptGroup.Post("/receipts/upload", handleUploadReceipt(deps.Receipts))
 					receiptGroup.Get("/receipt-jobs", handleListReceiptJobs(deps.Receipts))
+					receiptGroup.Delete("/receipt-jobs/failed", handleClearFailedJobs(deps.Receipts))
 					receiptGroup.Get("/receipt-jobs/{id}", handleGetReceiptJob(deps.Receipts))
 					receiptGroup.Post("/receipt-jobs/{id}/retry", handleRetryReceiptJob(deps.Receipts))
 					receiptGroup.Get("/attachments/{id}/file", handleGetAttachmentFile(deps.Receipts))

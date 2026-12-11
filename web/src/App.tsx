@@ -23,6 +23,8 @@ import { AuthPage } from './pages/AuthPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { ReceiptsPage } from './pages/ReceiptsPage';
 import { LedgerPage } from './pages/LedgerPage';
+import { DepositsPage } from './pages/DepositsPage';
+import { listenDepositTaps, syncDepositReminders } from './lib/depositReminders';
 import { SettingsPage } from './pages/SettingsPage';
 
 interface InviteRouteInfo {
@@ -72,6 +74,8 @@ export default function App() {
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [depositView, setDepositView] = useState<string | null>(null);
+  const [depositTap, setDepositTap] = useState<{ owner: string; id: string } | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [draftCount, setDraftCount] = useState<number>(0);
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -112,6 +116,9 @@ export default function App() {
   }, []);
 
   const resetToLoggedOut = useCallback((reason?: string) => {
+    void syncDepositReminders(null).catch(() => {});
+    setDepositTap(null);
+    setDepositView(null);
     clearStoredToken();
     setUser(null);
     setCategories([]);
@@ -202,6 +209,23 @@ export default function App() {
     return () => controller.abort();
   }, [nativeAndroid, showNotice]);
 
+  useEffect(() => listenDepositTaps((owner, id) => setDepositTap({owner, id})), []);
+  useEffect(() => {
+    if (!user || !depositTap) return;
+    if (user.id === depositTap.owner) {
+      setDepositView(depositTap.id);
+      setActiveTab('ledger');
+    }
+    setDepositTap(null);
+  }, [user, depositTap]);
+  useEffect(() => {
+    if (!user || !nativeAndroid) return;
+    const sync = () => { if (!document.hidden) void syncDepositReminders(user.id).catch(() => {}); };
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => document.removeEventListener('visibilitychange', sync);
+  }, [user, nativeAndroid]);
+
   const reloadCategories = useCallback(async () => {
     try {
       const resp = await listCategories();
@@ -253,6 +277,7 @@ export default function App() {
   }, [resetToLoggedOut]);
 
   const handleOpenLedger = useCallback((transactionId?: string) => {
+    setDepositView(null);
     setPendingLedgerTxId(transactionId);
     setActiveTab('ledger');
   }, []);
@@ -354,7 +379,7 @@ export default function App() {
       health={health}
       notice={notice}
       onDismissNotice={dismissNotice}
-      onSelectTab={setActiveTab}
+      onSelectTab={tab => { setDepositView(null); setActiveTab(tab); }}
       onLogout={handleLogout}
     >
       {activeTab === 'overview' && (
@@ -381,8 +406,12 @@ export default function App() {
         />
       )}
 
-      {activeTab === 'ledger' && (
+      {activeTab === 'ledger' && depositView !== null && (
+        <DepositsPage key={user.id + depositView} owner={user.id} initial={depositView} back={() => setDepositView(null)} />
+      )}
+      {activeTab === 'ledger' && depositView === null && (
         <LedgerPage
+          openDeposits={setDepositView}
           categories={categories}
           initialSelectedTxId={pendingLedgerTxId}
           onClearInitialSelectedTxId={handleClearPendingLedgerTxId}

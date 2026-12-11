@@ -235,6 +235,19 @@ func (r *memoryReceiptRepo) GetReceiptJob(_ context.Context, userID domain.UserI
 	return j, nil
 }
 
+func (r *memoryReceiptRepo) ClearFailedJobs(_ context.Context, userID domain.UserID) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var count int64
+	for id, job := range r.jobs {
+		if job.UserID == userID && job.Status == domain.ReceiptJobStatusFailed {
+			delete(r.jobs, id)
+			count++
+		}
+	}
+	return count, nil
+}
+
 func (r *memoryReceiptRepo) RetryReceiptJob(_ context.Context, userID domain.UserID, jobID uuid.UUID, maxAttempts int) (domain.ReceiptJob, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

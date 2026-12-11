@@ -22,6 +22,7 @@ import {
   listReceiptJobs,
   listTransactions,
   lookupCounterpartyRule,
+  clearFailedJobs,
   retryReceiptJob,
   updateTransaction,
   uploadReceipt,
@@ -110,6 +111,8 @@ export function ReceiptsPage({
   const [jobsLoading, setJobsLoading] = useState<boolean>(true);
   const [jobsError, setJobsError] = useState<string | null>(null);
   const [receiptsUnavailable, setReceiptsUnavailable] = useState<string | null>(null);
+  const [clearingFailed, setClearingFailed] = useState(false);
+  const jobsGeneration = useRef(0);
   const [retryingJobId, setRetryingJobId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -175,8 +178,9 @@ export function ReceiptsPage({
         setJobsError(null);
       }
       try {
+        const generation = jobsGeneration.current;
         const resp = await listReceiptJobs(20, signal);
-        if (signal?.aborted) return;
+        if (signal?.aborted || generation !== jobsGeneration.current) return;
 
         setReceiptsUnavailable(null);
         setJobsError(null);
@@ -362,6 +366,21 @@ export function ReceiptsPage({
     void loadDrafts();
     void loadJobs();
   };
+
+  async function handleClearFailed() {
+    if (clearingFailed || retryingJobId || !window.confirm('Xóa tất cả mục xử lý AI bị lỗi của bạn, kể cả các mục cũ? Ảnh biên lai và giao dịch vẫn được giữ.')) return;
+    setClearingFailed(true);
+    try {
+      const { deleted } = await clearFailedJobs();
+      jobsGeneration.current++;
+      await loadJobs();
+      onNotify('success', `Đã dọn ${deleted} mục lỗi.`);
+    } catch (err) {
+      onNotify('error', err instanceof ApiError ? err.message : 'Không thể dọn mục lỗi.');
+    } finally {
+      setClearingFailed(false);
+    }
+  }
 
   const visibleJobs = useMemo(() => {
     const result: ReceiptJob[] = [];
@@ -740,6 +759,9 @@ export function ReceiptsPage({
                 </span>
               )}
             </div>
+            <button type="button" className="bb-btn-secondary min-h-[44px] px-3" disabled={clearingFailed || retryingJobId !== null} onClick={() => void handleClearFailed()}>
+              {clearingFailed ? 'Đang dọn…' : 'Dọn mục lỗi'}
+            </button>
             <span className="bb-num text-[12.5px] font-medium text-[#6B6175]">
               Hiển thị {visibleJobs.length} tác vụ gần đây
             </span>
@@ -803,7 +825,7 @@ export function ReceiptsPage({
                         {canRetry ? (
                           <button
                             type="button"
-                            disabled={isRetrying || retryingJobId !== null}
+                            disabled={clearingFailed || isRetrying || retryingJobId !== null}
                             onClick={() => void handleRetryJob(job.id)}
                             className="bb-btn-secondary min-h-[38px] px-3.5 py-1.5 text-[13px]"
                           >

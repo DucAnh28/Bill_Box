@@ -146,6 +146,22 @@ func handleGetReceiptJob(receiptSvc *receipt.Service) http.HandlerFunc {
 	}
 }
 
+func handleClearFailedJobs(s *receipt.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		caller, ok := userFromContext(r.Context())
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+			return
+		}
+		count, err := s.ClearFailedJobs(r.Context(), caller.ID)
+		if err != nil {
+			writeReceiptError(w, err, "unable to clear failed receipt jobs")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]int64{"deleted": count})
+	}
+}
+
 func handleRetryReceiptJob(receiptSvc *receipt.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		caller, ok := userFromContext(req.Context())
