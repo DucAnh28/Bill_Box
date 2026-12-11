@@ -378,7 +378,7 @@ export default function App() {
       onSelectTab={tab => { setDepositView(null); setActiveTab(tab); }}
       onLogout={handleLogout}
     >
-      {activeTab === 'overview' && (
+      {activeTab === 'overview' && depositView === null && (
         <OverviewPage
           user={user}
           categories={categories}
@@ -387,6 +387,7 @@ export default function App() {
           onDraftCountSync={setDraftCount}
           onOpenReceipts={() => setActiveTab('receipts')}
           onOpenLedger={handleOpenLedger}
+          onOpenDeposits={() => setDepositView('list')}
         />
       )}
 
@@ -402,8 +403,9 @@ export default function App() {
         />
       )}
 
-      {activeTab === 'ledger' && depositView !== null && (
-        <DepositsPage key={user.id + depositView} owner={user.id} initial={depositView} back={() => setDepositView(null)} />
+      {(activeTab === 'overview' || activeTab === 'ledger') && depositView !== null && (
+        <DepositsPage key={user.id + depositView} owner={user.id} initial={depositView}
+          backLabel={activeTab === 'overview' ? 'Tổng quan' : 'Sổ giao dịch'} back={() => setDepositView(null)} />
       )}
       {activeTab === 'ledger' && depositView === null && (
         <LedgerPage

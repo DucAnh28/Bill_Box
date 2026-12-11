@@ -37,6 +37,20 @@ export function LedgerIcon({ size = 18, className }: IconProps) {
   );
 }
 
+export function BankIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path
+        d="m3 8 9-5 9 5v1H3z M6 12v6 M12 12v6 M18 12v6 M3 21h18"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function SettingsShieldIcon({ size = 18, className }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">

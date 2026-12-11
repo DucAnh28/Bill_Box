@@ -27,6 +27,7 @@ import {
 } from '../lib/format';
 import {
   AlertIcon,
+  BankIcon,
   CheckIcon,
   CloseIcon,
   PlusIcon,
@@ -451,17 +452,26 @@ export function LedgerPage({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleToggleCreateForm}
-          className="bb-btn-primary min-h-[44px] px-5 py-2.5 text-[14px]"
-        >
-          {showCreateForm ? <CloseIcon size={16} /> : <PlusIcon size={16} />}
-          <span>{showCreateForm ? 'Đóng form ghi' : 'Ghi giao dịch'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="bb-btn-secondary min-h-[44px] px-3.5 py-2 text-[14px]"
+            onClick={() => openDeposits('list')}
+          >
+            <BankIcon className="text-accent" />
+            Tiền gửi ngân hàng
+          </button>
+          <button
+            type="button"
+            onClick={handleToggleCreateForm}
+            className="bb-btn-primary min-h-[44px] px-5 py-2.5 text-[14px]"
+          >
+            {showCreateForm ? <CloseIcon size={16} /> : <PlusIcon size={16} />}
+            <span>{showCreateForm ? 'Đóng form ghi' : 'Ghi giao dịch'}</span>
+          </button>
+        </div>
       </header>
 
-      <button type="button" className="bb-btn-secondary self-start" onClick={() => openDeposits('list')}>Tiền gửi ngân hàng</button>
       {/* Filter Toolbar */}
       <section aria-label="Bộ lọc giao dịch" className="flex flex-wrap items-center gap-2.5">
         <label className="relative flex min-w-[200px] flex-1 items-center sm:max-w-[300px]">
