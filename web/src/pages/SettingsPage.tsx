@@ -9,6 +9,10 @@ import {
   ApiError,
   createCategory,
   deleteCategory,
+  canConfigureServer,
+  DEFAULT_NATIVE_API_BASE_URL,
+  USB_DEBUG_API_BASE_URL,
+  isNativeAndroid,
   getApiBaseUrl,
   getHealth,
   setApiBaseUrl,
@@ -16,12 +20,9 @@ import {
 } from '../lib/api';
 import {
   checkForAppUpdate,
-  DEFAULT_NATIVE_API_BASE_URL,
   getReminderSettings,
   installAndroidAppUpdate,
-  isNativeAndroid,
   saveDailyReminder,
-  USB_DEBUG_API_BASE_URL,
   type AppUpdateCheckResult,
   type AppUpdateProgress,
 } from '../lib/mobile';
@@ -813,7 +814,7 @@ export function SettingsPage({
                   Ứng dụng di động &amp; Nhắc ghi hằng ngày
                 </h2>
                 <p className="mt-0.5 text-[13.5px] text-[#6B6175]">
-                  Đổi máy chủ API cho bản Android và đặt lịch nhắc ghi sổ cục bộ ngoại tuyến.
+                  Đặt lịch nhắc ghi sổ cục bộ ngoại tuyến.
                 </p>
               </div>
               <span
@@ -828,84 +829,72 @@ export function SettingsPage({
             </div>
 
             {/* API Endpoint Block */}
-            <div className="flex flex-col gap-2.5 rounded-[16px] border border-[#EAE2D6] bg-[#F5F0E8]/70 p-3.5">
-              <div className="flex items-center gap-2 text-[14px] font-bold text-[#3A3142]">
-                <ServerIcon size={15} className="shrink-0 text-[#B0574C]" />
-                <span>Địa chỉ máy chủ API</span>
-              </div>
+            {canConfigureServer() && (
+              <div className="flex flex-col gap-2.5 rounded-[16px] border border-[#EAE2D6] bg-[#F5F0E8]/70 p-3.5">
+                <div className="flex items-center gap-2 text-[14px] font-bold text-[#3A3142]">
+                  <ServerIcon size={15} className="shrink-0 text-[#B0574C]" />
+                  <span>Địa chỉ máy chủ API</span>
+                </div>
 
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  disabled={savingApiUrl}
-                  onClick={() => void handleSaveApiBaseUrl(DEFAULT_NATIVE_API_BASE_URL)}
-                  className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
-                    apiUrlInput === DEFAULT_NATIVE_API_BASE_URL
-                      ? 'bg-[#B0574C] text-[#FFFFFF]'
-                      : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F3EDE4]'
-                  }`}
-                >
-                  HomeServer (HTTPS)
-                </button>
-                <button
-                  type="button"
-                  disabled={savingApiUrl}
-                  onClick={() => void handleSaveApiBaseUrl(USB_DEBUG_API_BASE_URL)}
-                  className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
-                    apiUrlInput === USB_DEBUG_API_BASE_URL
-                      ? 'bg-[#B0574C] text-[#FFFFFF]'
-                      : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F3EDE4]'
-                  }`}
-                >
-                  USB Debug (127.0.0.1:8095)
-                </button>
-                {!nativeAndroid && (
+                <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
                     disabled={savingApiUrl}
-                    onClick={() => void handleSaveApiBaseUrl('')}
+                    onClick={() => void handleSaveApiBaseUrl(DEFAULT_NATIVE_API_BASE_URL)}
                     className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
-                      apiUrlInput === ''
+                      apiUrlInput === DEFAULT_NATIVE_API_BASE_URL
                         ? 'bg-[#B0574C] text-[#FFFFFF]'
                         : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F3EDE4]'
                     }`}
                   >
-                    Mặc định cùng tên miền
+                    HomeServer (HTTPS)
                   </button>
+                  <button
+                    type="button"
+                    disabled={savingApiUrl}
+                    onClick={() => void handleSaveApiBaseUrl(USB_DEBUG_API_BASE_URL)}
+                    className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
+                      apiUrlInput === USB_DEBUG_API_BASE_URL
+                        ? 'bg-[#B0574C] text-[#FFFFFF]'
+                        : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F3EDE4]'
+                    }`}
+                  >
+                    USB Debug (127.0.0.1:8095)
+                  </button>
+                </div>
+
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="url"
+                    inputMode="url"
+                    aria-label="Địa chỉ máy chủ BillBox"
+                    placeholder={DEFAULT_NATIVE_API_BASE_URL}
+                    value={apiUrlInput}
+                    onChange={(e) => setApiUrlInput(e.target.value)}
+                    disabled={savingApiUrl}
+                    className="bb-input flex-1"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingApiUrl}
+                    onClick={() => void handleSaveApiBaseUrl(apiUrlInput)}
+                    className="bb-btn-secondary min-h-[42px] shrink-0 px-4 py-2 text-[13.5px]"
+                  >
+                    <RefreshIcon size={14} />
+                    <span>{savingApiUrl ? 'Đang kiểm tra...' : 'Lưu & Kiểm tra'}</span>
+                  </button>
+                </div>
+
+                {apiUrlError && (
+                  <p
+                    role="alert"
+                    className="rounded-[10px] bg-[#F7E6EA] px-3 py-2 text-[13px] font-semibold text-[#A8475B]"
+                  >
+                    {apiUrlError}
+                  </p>
                 )}
               </div>
-
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  type="url"
-                  inputMode="url"
-                  aria-label="Địa chỉ máy chủ BillBox"
-                  placeholder={DEFAULT_NATIVE_API_BASE_URL}
-                  value={apiUrlInput}
-                  onChange={(e) => setApiUrlInput(e.target.value)}
-                  disabled={savingApiUrl}
-                  className="bb-input flex-1"
-                />
-                <button
-                  type="button"
-                  disabled={savingApiUrl}
-                  onClick={() => void handleSaveApiBaseUrl(apiUrlInput)}
-                  className="bb-btn-secondary min-h-[42px] shrink-0 px-4 py-2 text-[13.5px]"
-                >
-                  <RefreshIcon size={14} />
-                  <span>{savingApiUrl ? 'Đang kiểm tra...' : 'Lưu & Kiểm tra'}</span>
-                </button>
-              </div>
-
-              {apiUrlError && (
-                <p
-                  role="alert"
-                  className="rounded-[10px] bg-[#F7E6EA] px-3 py-2 text-[13px] font-semibold text-[#A8475B]"
-                >
-                  {apiUrlError}
-                </p>
-              )}
-            </div>
+            )}
 
             {/* Offline Daily Reminder Block */}
             <form

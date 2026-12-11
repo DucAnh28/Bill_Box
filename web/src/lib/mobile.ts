@@ -1,11 +1,8 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { getApiBaseUrl, getAppVersion, setApiBaseUrl } from './api';
+import { getAppVersion, isNativeAndroid } from './api';
 import type { AppVersionResponse } from '../types/api';
-
-export const DEFAULT_NATIVE_API_BASE_URL = 'https://billbox.ducanhdev2k.dpdns.org';
-export const USB_DEBUG_API_BASE_URL = 'http://127.0.0.1:8095';
 
 const DAILY_REMINDER_STORAGE_KEY = 'billbox_daily_reminder';
 const DAILY_REMINDER_NOTIFICATION_ID = 7001;
@@ -74,21 +71,6 @@ interface AppUpdatePluginInterface {
 }
 
 const AppUpdate = registerPlugin<AppUpdatePluginInterface>('AppUpdate');
-
-export function isNativeAndroid(): boolean {
-  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
-}
-
-/**
- * Ensures the Android native client defaults to the HomeServer HTTPS URL
- * on first launch without overwriting any user-configured URL (e.g. adb reverse or LAN IP).
- */
-export function initMobileApiBaseUrl(): void {
-  if (!isNativeAndroid()) return;
-  if (!getApiBaseUrl()) {
-    setApiBaseUrl(DEFAULT_NATIVE_API_BASE_URL);
-  }
-}
 
 function decodeBase64ToFile(base64: string, mimeType: string, fileName: string): File {
   const cleanBase64 = base64.replace(/\s+/g, '');

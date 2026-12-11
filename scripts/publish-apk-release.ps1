@@ -83,13 +83,13 @@ try {
 
 Push-Location $androidDir
 try {
-    & .\gradlew.bat assembleDebug "-PbillboxVersionCode=$VersionCode" "-PbillboxVersionName=$VersionName"
+    & .\gradlew.bat assembleDistribution "-PbillboxVersionCode=$VersionCode" "-PbillboxVersionName=$VersionName"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } finally {
     Pop-Location
 }
 
-$rawApkPath = Join-Path $androidDir 'app\build\outputs\apk\debug\app-debug.apk'
+$rawApkPath = Join-Path $androidDir 'app\build\outputs\apk\distribution\app-distribution.apk'
 if (-not (Test-Path $rawApkPath)) {
     throw "Expected APK not found at '$rawApkPath'."
 }
