@@ -4,3 +4,7 @@ export function parseReminderTime(hourText: string, minuteText: string) {
   const minute = Number(minuteText);
   return hour < 24 && minute < 60 ? { hour, minute } : null;
 }
+
+export function dailyReminderSchedule(hour: number, minute: number) {
+  return { on: { hour, minute, second: 0 }, allowWhileIdle: true };
+}

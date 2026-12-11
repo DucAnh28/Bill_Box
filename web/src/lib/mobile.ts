@@ -1,3 +1,4 @@
+import { dailyReminderSchedule } from './reminderTime';
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -282,11 +283,7 @@ export async function saveDailyReminder(
         smallIcon: 'ic_stat_billbox',
         iconColor: '#B0574C',
         autoCancel: true,
-        schedule: {
-          on: { hour: safeHour, minute: safeMinute },
-          every: 'day',
-          allowWhileIdle: true,
-        },
+        schedule: dailyReminderSchedule(safeHour, safeMinute),
       },
     ],
   });
