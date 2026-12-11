@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"path"
 	"strings"
 	"time"
 
@@ -13,9 +14,19 @@ import (
 
 const defaultRetentionBatchSize = 25
 
+type FileDeletion struct {
+	ID           uuid.UUID
+	UserID       domain.UserID
+	AttachmentID uuid.UUID
+	LocalRelPath string
+	DriveFileID  string
+}
+
 // RetentionRepository persists hybrid storage state transitions for attachments.
 // Every state mutation accepts userID immediately after ctx (CODING_STANDARDS.md Rule 1).
 type RetentionRepository interface {
+	ClaimFileDeletions(ctx context.Context, limit int) ([]FileDeletion, error)
+	FinishFileDeletion(ctx context.Context, userID domain.UserID, id uuid.UUID) error
 	ListAttachmentsPendingSync(ctx context.Context, limit int) ([]domain.Attachment, error)
 	MarkAttachmentSynced(ctx context.Context, userID domain.UserID, attachmentID uuid.UUID, driveFileID string, syncedAt time.Time) error
 	ListAttachmentsEligibleForPurge(ctx context.Context, cutoff time.Time, limit int) ([]domain.Attachment, error)
@@ -71,6 +82,7 @@ type RetentionSyncer struct {
 	batchSize        int
 	now              func() time.Time
 	logf             func(string, ...any)
+	cleanupWake      chan struct{}
 }
 
 // NewRetentionSyncer constructs a RetentionSyncer.
@@ -92,6 +104,7 @@ func NewRetentionSyncer(
 		batchSize:        defaultRetentionBatchSize,
 		now:              time.Now,
 		logf:             log.Printf,
+		cleanupWake:      make(chan struct{}, 1),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -103,7 +116,13 @@ func NewRetentionSyncer(
 // (synced -> cold_drive_only for records older than hotRetentionDays with a non-empty drive_file_id).
 func (s *RetentionSyncer) RunOnce(ctx context.Context) (RetentionRunStats, error) {
 	var stats RetentionRunStats
-	if s.repo == nil || s.local == nil || s.drive == nil {
+	if s.repo == nil || s.local == nil {
+		return stats, nil
+	}
+	if err := s.cleanFiles(ctx); err != nil {
+		return stats, err
+	}
+	if s.drive == nil {
 		return stats, nil
 	}
 
@@ -183,6 +202,54 @@ func (s *RetentionSyncer) RunOnce(ctx context.Context) (RetentionRunStats, error
 	return stats, nil
 }
 
+// NotifyCleanup wakes the file cleanup pass after failed jobs are cleared.
+func (s *RetentionSyncer) NotifyCleanup() {
+	select {
+	case s.cleanupWake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *RetentionSyncer) cleanFiles(ctx context.Context) error {
+	batch, err := s.repo.ClaimFileDeletions(ctx, s.batchSize)
+	if err != nil {
+		return fmt.Errorf("claim receipt file deletions: %w", err)
+	}
+	for _, file := range batch {
+		if err := s.deleteFile(ctx, file); err != nil {
+			s.logf("retention: delete attachment %s: %v", file.AttachmentID, err)
+			continue
+		}
+		if err := s.repo.FinishFileDeletion(ctx, file.UserID, file.ID); err != nil {
+			return err
+		}
+	}
+	if len(batch) == s.batchSize {
+		s.NotifyCleanup()
+	}
+	return nil
+}
+
+func (s *RetentionSyncer) deleteFile(ctx context.Context, file FileDeletion) error {
+	if rel := file.LocalRelPath; rel != "" {
+		name := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
+		if !strings.HasPrefix(rel, file.UserID.String()+"/") ||
+			(name != file.AttachmentID.String() && !strings.HasSuffix(name, "_"+file.AttachmentID.String())) {
+			return fmt.Errorf("local path does not belong to this attachment")
+		}
+		if err := s.local.Delete(rel); err != nil {
+			return err
+		}
+	}
+	if file.DriveFileID != "" {
+		if s.drive == nil {
+			return fmt.Errorf("Drive unavailable")
+		}
+		return s.drive.Trash(ctx, file.DriveFileID)
+	}
+	return nil
+}
+
 // Run executes RunOnce periodically until ctx is cancelled.
 func (s *RetentionSyncer) Run(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
@@ -191,10 +258,15 @@ func (s *RetentionSyncer) Run(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
+	s.NotifyCleanup()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.cleanupWake:
+			if err := s.cleanFiles(ctx); err != nil && ctx.Err() == nil {
+				s.logf("retention: file cleanup: %v", err)
+			}
 		case <-ticker.C:
 			if _, err := s.RunOnce(ctx); err != nil && ctx.Err() == nil {
 				s.logf("retention: cycle error: %v", err)

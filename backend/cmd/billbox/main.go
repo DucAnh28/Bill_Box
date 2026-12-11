@@ -65,13 +65,12 @@ func main() {
 		receiptRepo := db.NewReceiptRepo(store)
 		aiProvider := receipt.NewNineRouterProvider(cfg.AIBaseURL, cfg.AIModel, cfg.AIAPIKey, nil)
 		receiptWorker := receipt.NewWorker(receiptRepo, localStore, driveSyncer, aiProvider)
-		receiptSvc = receipt.NewService(receiptRepo, localStore, driveSyncer, receipt.WithWorkerNotifier(receiptWorker.Notify))
+		retentionSyncer := storage.NewRetentionSyncer(receiptRepo, localStore, driveSyncer, cfg.HotRetentionDays)
+		receiptSvc = receipt.NewService(receiptRepo, localStore, driveSyncer,
+			receipt.WithWorkerNotifier(receiptWorker.Notify), receipt.WithCleanupNotifier(retentionSyncer.NotifyCleanup))
 
 		go receiptWorker.Run(ctx, 2*time.Second)
-		if driveSyncer != nil {
-			retentionSyncer := storage.NewRetentionSyncer(receiptRepo, localStore, driveSyncer, cfg.HotRetentionDays)
-			go retentionSyncer.Run(ctx, 15*time.Minute)
-		}
+		go retentionSyncer.Run(ctx, 15*time.Minute)
 
 		if cfg.SeedAdminEmail != "" && cfg.SeedAdminPassword != "" {
 			seedCtx, seedCancel := context.WithTimeout(ctx, 15*time.Second)
