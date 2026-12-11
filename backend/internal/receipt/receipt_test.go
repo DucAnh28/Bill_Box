@@ -412,6 +412,11 @@ func (d *mockDriveSyncer) Upload(_ context.Context, localPath, remoteName string
 	return id, nil
 }
 
+func (d *mockDriveSyncer) Trash(_ context.Context, driveFileID string) error {
+	delete(d.files, driveFileID)
+	return nil
+}
+
 func (d *mockDriveSyncer) Download(_ context.Context, driveFileID, destPath string) error {
 	b, ok := d.files[driveFileID]
 	if !ok {

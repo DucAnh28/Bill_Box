@@ -368,7 +368,7 @@ export function ReceiptsPage({
   };
 
   async function handleClearFailed() {
-    if (clearingFailed || retryingJobId || !window.confirm('Xóa tất cả mục xử lý AI bị lỗi của bạn, kể cả các mục cũ? Ảnh biên lai và giao dịch vẫn được giữ.')) return;
+    if (clearingFailed || retryingJobId || !window.confirm('Dọn tất cả mục lỗi của bạn, kể cả mục cũ? Ảnh của các mục này sẽ bị xóa nếu chưa gắn với giao dịch nào và không còn lượt xử lý nào khác dùng đến.')) return;
     setClearingFailed(true);
     try {
       const { deleted } = await clearFailedJobs();

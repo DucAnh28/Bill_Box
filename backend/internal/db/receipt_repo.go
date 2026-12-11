@@ -118,8 +118,49 @@ func (r *ReceiptRepo) GetReceiptJob(ctx context.Context, userID domain.UserID, j
 }
 
 func (r *ReceiptRepo) ClearFailedJobs(ctx context.Context, userID domain.UserID) (int64, error) {
-	tag, err := r.store.Pool.Exec(ctx, `DELETE FROM receipt_jobs WHERE user_id=$1 AND status='failed'`, userID)
-	return tag.RowsAffected(), err
+	tx, err := r.store.Pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+
+	var count int64
+	var attachmentIDs string
+	err = tx.QueryRow(ctx, `
+		WITH removed AS (
+			DELETE FROM receipt_jobs WHERE user_id=$1 AND status='failed'
+			RETURNING attachment_id
+		)
+		SELECT count(*), COALESCE(array_agg(DISTINCT attachment_id), '{}')::text FROM removed
+	`, userID).Scan(&count, &attachmentIDs)
+	if err != nil || count == 0 {
+		return 0, err
+	}
+	// An inserting FK holds a key-share lock. Wait for it first, then check
+	// references using the next READ COMMITTED statement's fresh snapshot.
+	_, err = tx.Exec(ctx, `
+		SELECT id FROM attachments WHERE user_id=$1 AND id=ANY($2::uuid[])
+		ORDER BY id FOR UPDATE
+	`, userID, attachmentIDs)
+	if err != nil {
+		return 0, err
+	}
+	_, err = tx.Exec(ctx, `
+		WITH unused AS (
+			DELETE FROM attachments a
+			WHERE a.user_id=$1 AND a.id=ANY($2::uuid[])
+			  AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.attachment_id=a.id)
+			  AND NOT EXISTS (SELECT 1 FROM receipt_jobs j WHERE j.attachment_id=a.id)
+			RETURNING user_id, id, local_rel_path, drive_file_id
+		)
+		INSERT INTO receipt_file_deletions(user_id, attachment_id, local_rel_path, drive_file_id)
+		SELECT user_id, id, local_rel_path, drive_file_id FROM unused
+		WHERE local_rel_path <> '' OR drive_file_id <> ''
+	`, userID, attachmentIDs)
+	if err != nil {
+		return 0, err
+	}
+	return count, tx.Commit(ctx)
 }
 
 func (r *ReceiptRepo) RetryReceiptJob(ctx context.Context, userID domain.UserID, jobID uuid.UUID, maxAttempts int) (domain.ReceiptJob, error) {
@@ -439,9 +480,40 @@ func (r *ReceiptRepo) MarkAttachmentSynced(
 		return fmt.Errorf("mark attachment synced: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
+		// The upload finished after cleanup removed its attachment. Persist the
+		// new remote ID too, even if the local-file deletion already finished.
+		_, err := r.store.Pool.Exec(ctx, `
+			INSERT INTO receipt_file_deletions(user_id, attachment_id, drive_file_id)
+			SELECT $1::uuid, $2::uuid, $3::text
+			WHERE NOT EXISTS (SELECT 1 FROM attachments WHERE user_id=$1 AND id=$2 AND drive_file_id=$3)
+		`, userID, attachmentID, driveFileID)
+		if err != nil {
+			return fmt.Errorf("queue unreferenced Drive upload: %w", err)
+		}
 		return domain.ErrNotFound
 	}
 	return nil
+}
+
+func (r *ReceiptRepo) ClaimFileDeletions(ctx context.Context, limit int) ([]storage.FileDeletion, error) {
+	rows, err := r.store.Pool.Query(ctx, `
+		WITH batch AS (
+			SELECT id FROM receipt_file_deletions WHERE retry_at <= now()
+			ORDER BY retry_at, id LIMIT $1 FOR UPDATE SKIP LOCKED
+		)
+		UPDATE receipt_file_deletions d SET retry_at = now() + interval '1 minute'
+		FROM batch WHERE d.id=batch.id
+		RETURNING d.id, d.user_id, d.attachment_id, d.local_rel_path, d.drive_file_id
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[storage.FileDeletion])
+}
+
+func (r *ReceiptRepo) FinishFileDeletion(ctx context.Context, userID domain.UserID, id uuid.UUID) error {
+	_, err := r.store.Pool.Exec(ctx, `DELETE FROM receipt_file_deletions WHERE user_id=$1 AND id=$2`, userID, id)
+	return err
 }
 
 func (r *ReceiptRepo) ListAttachmentsEligibleForPurge(ctx context.Context, cutoff time.Time, limit int) ([]domain.Attachment, error) {

@@ -18,6 +18,7 @@ var safeDriveIDRE = regexp.MustCompile(`^[A-Za-z0-9._-]{4,256}$`)
 type DriveSyncer interface {
 	Upload(ctx context.Context, localPath, remoteName string) (driveFileID string, err error)
 	Download(ctx context.Context, driveFileID, destPath string) error
+	Trash(ctx context.Context, driveFileID string) error
 }
 
 // IsGogAvailable reports whether the configured `gog` binary is resolvable in PATH.
@@ -103,6 +104,17 @@ func (g *GogDriveSyncer) Download(ctx context.Context, driveFileID, destPath str
 	info, err := os.Stat(cleanDest)
 	if err != nil || info.IsDir() || info.Size() == 0 {
 		return fmt.Errorf("gog drive download produced missing or empty file")
+	}
+	return nil
+}
+
+func (g *GogDriveSyncer) Trash(ctx context.Context, driveFileID string) error {
+	if !safeDriveIDRE.MatchString(driveFileID) || strings.HasPrefix(driveFileID, "-") {
+		return fmt.Errorf("invalid drive file id")
+	}
+	out, err := g.runCmd(ctx, g.Bin, "drive", "delete", driveFileID, "--force", "--no-input")
+	if err != nil {
+		return fmt.Errorf("gog drive delete failed: %w (%s)", err, truncateOutput(out))
 	}
 	return nil
 }

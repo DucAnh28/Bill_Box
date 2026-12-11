@@ -78,6 +78,10 @@ type Repository interface {
 // ServiceOption customizes Service behavior.
 type ServiceOption func(*Service)
 
+func WithCleanupNotifier(notify func()) ServiceOption {
+	return func(s *Service) { s.notifyCleanup = notify }
+}
+
 // WithWorkerNotifier registers a callback invoked after queueing or retrying a job so the
 // background worker wakes immediately without waiting for its next poll tick.
 func WithWorkerNotifier(notify func()) ServiceOption {
@@ -98,11 +102,12 @@ func WithMaxAttempts(maxAttempts int) ServiceOption {
 // Service orchestrates strictly tenant-scoped receipt uploads, job inspection/retries,
 // and owner-verified attachment streaming across local NVMe and Google Drive cold storage.
 type Service struct {
-	repo         Repository
-	local        *storage.LocalFileStore
-	drive        storage.DriveSyncer
-	maxAttempts  int
-	notifyWorker func()
+	repo          Repository
+	local         *storage.LocalFileStore
+	drive         storage.DriveSyncer
+	maxAttempts   int
+	notifyWorker  func()
+	notifyCleanup func()
 }
 
 // NewService constructs a receipt Service.
@@ -196,7 +201,11 @@ func (s *Service) ListJobs(ctx context.Context, userID domain.UserID, limit int)
 }
 
 func (s *Service) ClearFailedJobs(ctx context.Context, userID domain.UserID) (int64, error) {
-	return s.repo.ClearFailedJobs(ctx, userID)
+	count, err := s.repo.ClearFailedJobs(ctx, userID)
+	if err == nil && count > 0 && s.notifyCleanup != nil {
+		s.notifyCleanup()
+	}
+	return count, err
 }
 
 // GetJob fetches a single receipt job owned by userID, returning domain.ErrNotFound otherwise.

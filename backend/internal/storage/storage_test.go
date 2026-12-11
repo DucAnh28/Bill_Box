@@ -148,7 +148,7 @@ func TestLocalFileStoreSaveReadDeleteAndPathTraversal(t *testing.T) {
 	}
 }
 
-func TestGogDriveSyncerUploadAndDownload(t *testing.T) {
+func TestGogDriveSyncerUploadDownloadAndTrash(t *testing.T) {
 	dir := t.TempDir()
 	localFile := filepath.Join(dir, "receipt.webp")
 	if err := os.WriteFile(localFile, sampleWebPBytes(), 0o600); err != nil {
@@ -167,6 +167,9 @@ func TestGogDriveSyncerUploadAndDownload(t *testing.T) {
 			if len(args) >= 5 && args[1] == "download" {
 				outPath := args[4]
 				return []byte("ok"), os.WriteFile(outPath, sampleWebPBytes(), 0o600)
+			}
+			if strings.Join(args, " ") == "drive delete drv_file_98765 --force --no-input" {
+				return nil, nil
 			}
 			return nil, errors.New("unexpected command")
 		},
@@ -193,6 +196,12 @@ func TestGogDriveSyncerUploadAndDownload(t *testing.T) {
 	}
 
 	// Reject flag-like drive IDs.
+	if err := syncer.Trash(context.Background(), driveID); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncer.Trash(context.Background(), "--force"); err == nil {
+		t.Fatal("accepted a flag as a Drive ID")
+	}
 	if err := syncer.Download(context.Background(), "--evil-flag", destPath); err == nil {
 		t.Fatalf("expected error for unsafe drive file ID")
 	}
@@ -200,6 +209,14 @@ func TestGogDriveSyncerUploadAndDownload(t *testing.T) {
 
 type fakeRetentionRepo struct {
 	attachments map[uuid.UUID]domain.Attachment
+}
+
+func (f *fakeRetentionRepo) ClaimFileDeletions(context.Context, int) ([]FileDeletion, error) {
+	return nil, nil
+}
+
+func (f *fakeRetentionRepo) FinishFileDeletion(context.Context, domain.UserID, uuid.UUID) error {
+	return nil
 }
 
 func (f *fakeRetentionRepo) ListAttachmentsPendingSync(_ context.Context, limit int) ([]domain.Attachment, error) {
@@ -277,6 +294,11 @@ func (s *stubDriveSyncer) Upload(_ context.Context, localPath, remoteName string
 	}
 	s.uploaded[id] = b
 	return id, nil
+}
+
+func (s *stubDriveSyncer) Trash(_ context.Context, driveFileID string) error {
+	delete(s.uploaded, driveFileID)
+	return nil
 }
 
 func (s *stubDriveSyncer) Download(_ context.Context, driveFileID, destPath string) error {

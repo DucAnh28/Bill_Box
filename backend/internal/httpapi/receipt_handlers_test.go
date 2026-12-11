@@ -202,6 +202,11 @@ func (d *memoryDriveSyncer) Upload(_ context.Context, localPath, remoteName stri
 	return id, nil
 }
 
+func (d *memoryDriveSyncer) Trash(_ context.Context, driveFileID string) error {
+	delete(d.blobs, driveFileID)
+	return nil
+}
+
 func (d *memoryDriveSyncer) Download(_ context.Context, driveFileID, destPath string) error {
 	b, ok := d.blobs[driveFileID]
 	if !ok {

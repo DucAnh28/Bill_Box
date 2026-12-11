@@ -61,6 +61,11 @@ func (d *stubIntegrationDrive) Upload(_ context.Context, localPath, remoteName s
 	return id, nil
 }
 
+func (d *stubIntegrationDrive) Trash(_ context.Context, driveFileID string) error {
+	delete(d.blobs, driveFileID)
+	return nil
+}
+
 func (d *stubIntegrationDrive) Download(_ context.Context, driveFileID, destPath string) error {
 	b, ok := d.blobs[driveFileID]
 	if !ok {
@@ -95,7 +100,7 @@ func TestReceiptRepoPostgreSQLIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db.Open(%s): %v", schema, err)
 	}
-	defer store.Close()
+	t.Cleanup(store.Close)
 
 	authRepo := db.NewAuthRepo(store)
 	ledgerRepo := db.NewLedgerRepo(store)
@@ -274,6 +279,113 @@ func TestReceiptRepoPostgreSQLIntegration(t *testing.T) {
 	if readErr != nil || closeErr != nil || !bytes.Equal(gotBytes, webpPayload) {
 		t.Fatalf("cold reload payload mismatch: len=%d readErr=%v closeErr=%v", len(gotBytes), readErr, closeErr)
 	}
+
+	t.Run("clear removes only unused images from the owner's failed jobs", func(t *testing.T) {
+		upload := func(owner domain.UserID) receipt.UploadResult {
+			t.Helper()
+			up, err := receiptSvc.UploadReceipt(ctx, owner, "test.webp", "image/webp", webpPayload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return up
+		}
+		exec := func(sql string, args ...any) {
+			t.Helper()
+			if _, err := store.Pool.Exec(ctx, sql, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fail := func(up receipt.UploadResult) {
+			t.Helper()
+			if _, err := receiptRepo.FailReceiptJob(ctx, up.Job.UserID, up.Job.ID, "test", nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		unused := upload(userA.ID)
+		fail(unused)
+		// Two failed attempts can refer to the same file.
+		exec(`INSERT INTO receipt_jobs(user_id,attachment_id,status) VALUES($1,$2,'failed')`, userA.ID, unused.Attachment.ID)
+		pending := upload(userA.ID)
+		exec(`INSERT INTO receipt_jobs(user_id,attachment_id,status) VALUES($1,$2,'failed')`, userA.ID, pending.Attachment.ID)
+		other := upload(userB.ID)
+		fail(other)
+		// Leave just a failed job on the cold image. Its draft alone must protect it.
+		fail(uploaded)
+		confirmed := upload(userA.ID)
+		fail(confirmed)
+		exec(`INSERT INTO transactions(user_id,type,amount_vnd,occurred_at,attachment_id)
+		      VALUES($1,'expense',1,now(),$2)`, userA.ID, confirmed.Attachment.ID)
+
+		for _, want := range []int64{5, 0} {
+			if n, err := receiptSvc.ClearFailedJobs(ctx, userA.ID); err != nil || n != want {
+				t.Fatalf("cleared %d jobs, want %d: %v", n, want, err)
+			}
+		}
+		if _, err := receiptRepo.GetAttachment(ctx, userA.ID, unused.Attachment.ID); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("unused attachment still accessible: %v", err)
+		}
+		if _, err := retention.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := localStore.Read(unused.Attachment.LocalRelPath); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("unused file still on disk: %v", err)
+		}
+		for _, kept := range []receipt.UploadResult{uploaded, confirmed, pending, other} {
+			file, err := receiptSvc.ResolveAttachmentFile(ctx, kept.Job.UserID, kept.Attachment.ID)
+			if err != nil {
+				t.Fatalf("protected file unavailable: %v", err)
+			}
+			_ = file.Content.Close()
+		}
+
+		// Simulate a Drive upload that received its ID after the attachment was deleted.
+		drive.blobs["late-upload"] = webpPayload
+		if err := receiptRepo.MarkAttachmentSynced(ctx, userA.ID, unused.Attachment.ID, "late-upload", now); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("late upload linked to a deleted attachment: %v", err)
+		}
+		synced := upload(userA.ID)
+		cold := upload(userA.ID)
+		exec(`UPDATE attachments SET created_at=now()-interval '95 days' WHERE user_id=$1 AND id=$2`, userA.ID, cold.Attachment.ID)
+		if _, err := retention.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := drive.blobs["late-upload"]; ok {
+			t.Fatal("late upload still on Drive")
+		}
+		var remoteIDs []string
+		for _, up := range []receipt.UploadResult{synced, cold} {
+			att, err := receiptRepo.GetAttachment(ctx, userA.ID, up.Attachment.ID)
+			if err != nil || att.DriveFileID == "" {
+				t.Fatalf("missing test Drive copy: %v", err)
+			}
+			remoteIDs = append(remoteIDs, att.DriveFileID)
+			fail(up)
+		}
+		if n, err := receiptSvc.ClearFailedJobs(ctx, userA.ID); err != nil || n != 2 {
+			t.Fatalf("clear archived images: %d, %v", n, err)
+		}
+		offline := storage.NewRetentionSyncer(receiptRepo, localStore, nil, 90)
+		if _, err := offline.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := localStore.Read(synced.Attachment.LocalRelPath); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("local copy left after cleanup with Drive offline: %v", err)
+		}
+		// Advance the two retry leases without sleeping. A restarted worker
+		// must be able to finish using only the durable requests.
+		exec(`UPDATE receipt_file_deletions SET retry_at=now() WHERE user_id=$1`, userA.ID)
+		if _, err := retention.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range remoteIDs {
+			if _, ok := drive.blobs[id]; ok {
+				t.Fatal("unused remote copy left after retry")
+			}
+		}
+		if _, ok := drive.blobs[coldAtt.DriveFileID]; !ok {
+			t.Fatal("draft's Drive image was removed")
+		}
+	})
 }
 
 type stubCounterpartyAI struct {
