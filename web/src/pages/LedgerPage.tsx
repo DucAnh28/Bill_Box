@@ -441,10 +441,10 @@ export function LedgerPage({
       {/* Flat Serious Header */}
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-display text-[22px] font-extrabold leading-tight text-[#2E1F3D]">
+          <h1 className="font-display text-[22px] font-bold leading-tight text-[#3A3142]">
             Sổ giao dịch
           </h1>
-          <p className="mt-1 text-[14px] text-[#5C4A6B]">
+          <p className="mt-1 text-[14px] text-[#6B6175]">
             Thu chi số nguyên VND · Bấm một dòng để xem và chỉnh sửa chi tiết.
           </p>
         </div>
@@ -462,14 +462,14 @@ export function LedgerPage({
       {/* Filter Toolbar */}
       <section aria-label="Bộ lọc giao dịch" className="flex flex-wrap items-center gap-2.5">
         <label className="relative flex min-w-[200px] flex-1 items-center sm:max-w-[300px]">
-          <SearchIcon size={16} className="pointer-events-none absolute left-3.5 text-[#5C4A6B]" />
+          <SearchIcon size={16} className="pointer-events-none absolute left-3.5 text-[#6B6175]" />
           <input
             type="search"
             aria-label="Tìm giao dịch"
             placeholder="Tìm đối tác, STK, ghi chú..."
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            className="w-full rounded-full border border-[#E3C9AE] bg-[#FFFFFF] py-2.5 pr-4 pl-10 text-[14px] text-[#2E1F3D] placeholder:text-[#5C4A6B]"
+            className="w-full rounded-full border border-[#DDD2C3] bg-[#FFFFFF] py-2.5 pr-4 pl-10 text-[14px] text-[#3A3142] placeholder:text-[#6B6175]"
           />
         </label>
 
@@ -495,8 +495,8 @@ export function LedgerPage({
                 onClick={() => setTypeFilter(chip.id)}
                 className={`min-h-[40px] rounded-full px-3.5 py-1.5 text-[13.5px] font-bold transition cursor-pointer ${
                   active
-                    ? 'bg-[#C23C26] text-[#FFFFFF]'
-                    : 'border border-[#E3C9AE] bg-[#FFFFFF] text-[#44335A] hover:bg-[#FFF2E4]'
+                    ? 'bg-[#B0574C] text-[#FFFFFF]'
+                    : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F5F0E8]'
                 }`}
               >
                 {chip.label}
@@ -510,7 +510,7 @@ export function LedgerPage({
           aria-label="Lọc trạng thái"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as 'all' | TransactionStatus)}
-          className="min-h-[40px] rounded-[12px] border border-[#E3C9AE] bg-[#FFFFFF] px-3 py-2 text-[13.5px] font-semibold text-[#2E1F3D]"
+          className="min-h-[40px] rounded-[12px] border border-[#DDD2C3] bg-[#FFFFFF] px-3 py-2 text-[13.5px] font-semibold text-[#3A3142]"
         >
           <option value="all">Mọi trạng thái</option>
           <option value="confirmed">Đã xác nhận</option>
@@ -522,7 +522,7 @@ export function LedgerPage({
           aria-label="Lọc danh mục"
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
-          className="min-h-[40px] max-w-full rounded-[12px] border border-[#E3C9AE] bg-[#FFFFFF] px-3 py-2 text-[13.5px] font-semibold text-[#2E1F3D]"
+          className="min-h-[40px] max-w-full rounded-[12px] border border-[#DDD2C3] bg-[#FFFFFF] px-3 py-2 text-[13.5px] font-semibold text-[#3A3142]"
         >
           <option value="all">Mọi danh mục</option>
           <option value="uncategorized">Chưa phân loại</option>
@@ -553,10 +553,10 @@ export function LedgerPage({
           noValidate
         >
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-display text-[17.5px] font-extrabold text-[#2E1F3D]">
+            <h2 className="font-display text-[17.5px] font-bold text-[#3A3142]">
               Ghi giao dịch mới
             </h2>
-            <span className="text-[13px] text-[#5C4A6B]">
+            <span className="text-[13px] text-[#6B6175]">
               Số tiền nhập nguyên dương VND; chiều dòng tiền xác định theo Chi/Thu.
             </span>
           </div>
@@ -564,7 +564,7 @@ export function LedgerPage({
           {createError && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-[14px] bg-[#FFE1E8] px-3.5 py-3 text-[13.5px] font-semibold text-[#B8264A]"
+              className="flex items-start gap-2 rounded-[14px] bg-[#F7E6EA] px-3.5 py-3 text-[13.5px] font-semibold text-[#A8475B]"
             >
               <AlertIcon size={17} className="mt-0.5 shrink-0" />
               <span>{createError}</span>
@@ -573,13 +573,13 @@ export function LedgerPage({
 
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
             <div className="flex flex-col gap-1.5">
-              <span className="text-[13.5px] font-semibold text-[#44335A]">Loại giao dịch</span>
-              <div className="grid grid-cols-2 rounded-full border border-[#E3C9AE] bg-[#FFF2E4] p-1">
+              <span className="text-[13.5px] font-semibold text-[#4E4557]">Loại giao dịch</span>
+              <div className="grid grid-cols-2 rounded-full border border-[#DDD2C3] bg-[#F5F0E8] p-1">
                 <button
                   type="button"
                   onClick={() => handleNewTypeChange('expense')}
                   className={`min-h-[38px] rounded-full text-[13.5px] font-bold transition cursor-pointer ${
-                    newType === 'expense' ? 'bg-[#FFC94D] text-[#3B2A4A]' : 'text-[#44335A]'
+                    newType === 'expense' ? 'bg-[#F1D592] text-[#3A3142]' : 'text-[#4E4557]'
                   }`}
                 >
                   Chi
@@ -588,7 +588,7 @@ export function LedgerPage({
                   type="button"
                   onClick={() => handleNewTypeChange('income')}
                   className={`min-h-[38px] rounded-full text-[13.5px] font-bold transition cursor-pointer ${
-                    newType === 'income' ? 'bg-[#FFC94D] text-[#3B2A4A]' : 'text-[#44335A]'
+                    newType === 'income' ? 'bg-[#F1D592] text-[#3A3142]' : 'text-[#4E4557]'
                   }`}
                 >
                   Thu
@@ -597,7 +597,7 @@ export function LedgerPage({
             </div>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-[13.5px] font-semibold text-[#44335A]">Số tiền (VND)</span>
+              <span className="text-[13.5px] font-semibold text-[#4E4557]">Số tiền (VND)</span>
               <input
                 type="text"
                 inputMode="numeric"
@@ -609,14 +609,14 @@ export function LedgerPage({
                 required
               />
               {parsedNewPreview !== null && (
-                <span className="bb-num text-[12.5px] font-medium text-[#5C4A6B]">
+                <span className="bb-num text-[12.5px] font-medium text-[#6B6175]">
                   {formatSignedVnd(parsedNewPreview, newType)}
                 </span>
               )}
             </label>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-[13.5px] font-semibold text-[#44335A]">Danh mục</span>
+              <span className="text-[13.5px] font-semibold text-[#4E4557]">Danh mục</span>
               <select
                 className="bb-input"
                 value={newCategoryId}
@@ -636,7 +636,7 @@ export function LedgerPage({
             </label>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-[13.5px] font-semibold text-[#44335A]">Nơi chi / Đối tác</span>
+              <span className="text-[13.5px] font-semibold text-[#4E4557]">Nơi chi / Đối tác</span>
               <input
                 type="text"
                 className="bb-input"
@@ -652,7 +652,7 @@ export function LedgerPage({
             </label>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-[13.5px] font-semibold text-[#44335A]">Thời gian (UTC+7)</span>
+              <span className="text-[13.5px] font-semibold text-[#4E4557]">Thời gian (UTC+7)</span>
               <input
                 type="datetime-local"
                 className="bb-input bb-num"
@@ -664,7 +664,7 @@ export function LedgerPage({
             </label>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-[13.5px] font-semibold text-[#44335A]">Ghi chú</span>
+              <span className="text-[13.5px] font-semibold text-[#4E4557]">Ghi chú</span>
               <input
                 type="text"
                 className="bb-input"
@@ -677,7 +677,7 @@ export function LedgerPage({
             </label>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-[13.5px] font-semibold text-[#44335A]">
+              <span className="text-[13.5px] font-semibold text-[#4E4557]">
                 Ngân hàng nhận (tùy chọn)
               </span>
               <input
@@ -695,7 +695,7 @@ export function LedgerPage({
             </label>
 
             <label className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-2">
-              <span className="text-[13.5px] font-semibold text-[#44335A]">
+              <span className="text-[13.5px] font-semibold text-[#4E4557]">
                 Số tài khoản nhận (đầy đủ · tùy chọn)
               </span>
               <input
@@ -713,7 +713,7 @@ export function LedgerPage({
           {suggestedRule && (
             <div
               role="status"
-              className="flex flex-wrap items-center justify-between gap-2.5 rounded-[14px] border border-[#A9E0C8] bg-[#D6F2E5]/70 px-3.5 py-2.5 text-[13px] font-semibold text-[#0D6B4A]"
+              className="flex flex-wrap items-center justify-between gap-2.5 rounded-[14px] border border-[#C5DFD1] bg-[#E2F0E8]/70 px-3.5 py-2.5 text-[13px] font-semibold text-[#2F7559]"
             >
               <span className="min-w-0 flex-1">
                 {autoAppliedRule &&
@@ -721,11 +721,11 @@ export function LedgerPage({
                 (!suggestedRule.preferredMerchant || newMerchant === suggestedRule.preferredMerchant)
                   ? 'Đã tự động điền từ STK này: '
                   : 'Đã gặp STK này trước đây: '}
-                <strong className="font-bold text-[#2E1F3D]">
+                <strong className="font-bold text-[#3A3142]">
                   {suggestedRule.preferredMerchant || 'Chưa đặt tên'}
                 </strong>{' '}
                 · Danh mục:{' '}
-                <strong className="font-bold text-[#2E1F3D]">
+                <strong className="font-bold text-[#3A3142]">
                   {(suggestedRule.categoryId && categoryById.get(suggestedRule.categoryId)?.name) ||
                     'Chưa phân loại'}
                 </strong>
@@ -777,7 +777,7 @@ export function LedgerPage({
       {error && (
         <div
           role="alert"
-          className="bb-card flex flex-wrap items-center justify-between gap-3 bg-[#FFE1E8] px-5 py-4 text-[#B8264A]"
+          className="bb-card flex flex-wrap items-center justify-between gap-3 bg-[#F7E6EA] px-5 py-4 text-[#A8475B]"
         >
           <div className="flex items-center gap-2.5 text-[14px] font-semibold">
             <AlertIcon size={18} className="shrink-0" />
@@ -801,16 +801,16 @@ export function LedgerPage({
       >
         {/* Transaction List Card */}
         <section className="bb-card min-w-0 overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F1E1D0] bg-[#FFF2E4] px-4 py-3 text-[13.5px] text-[#44335A]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE2D6] bg-[#F5F0E8] px-4 py-3 text-[13.5px] text-[#4E4557]">
             <span>
-              Đang hiển thị <strong className="bb-num font-bold text-[#2E1F3D]">{transactions.length}</strong>{' '}
+              Đang hiển thị <strong className="bb-num font-bold text-[#3A3142]">{transactions.length}</strong>{' '}
               giao dịch
             </span>
             <span>
               Tổng ròng đang hiện:{' '}
               <strong
                 className={`bb-num font-bold ${
-                  visibleNetVnd >= 0 ? 'text-[#0D6B4A]' : 'text-[#B8264A]'
+                  visibleNetVnd >= 0 ? 'text-[#2F7559]' : 'text-[#A8475B]'
                 }`}
               >
                 {formatSignedNetVnd(visibleNetVnd)}
@@ -819,15 +819,15 @@ export function LedgerPage({
           </div>
 
           {loading && transactions.length === 0 ? (
-            <div className="px-4 py-10 text-center text-[14.5px] text-[#5C4A6B]">
+            <div className="px-4 py-10 text-center text-[14.5px] text-[#6B6175]">
               Đang tải sổ giao dịch...
             </div>
           ) : transactions.length === 0 ? (
             <div className="px-5 py-10 text-center">
-              <p className="text-[15px] font-bold text-[#2E1F3D]">
+              <p className="text-[15px] font-bold text-[#3A3142]">
                 Chưa tìm thấy giao dịch phù hợp
               </p>
-              <p className="mt-1 text-[13.5px] text-[#5C4A6B]">
+              <p className="mt-1 text-[13.5px] text-[#6B6175]">
                 Thử đổi bộ lọc hoặc bấm &ldquo;Ghi giao dịch&rdquo; để thêm khoản thu chi đầu tiên.
               </p>
             </div>
@@ -837,7 +837,7 @@ export function LedgerPage({
               <div className="hidden overflow-x-auto md:block">
                 <table className="w-full border-collapse text-[14px]">
                   <thead>
-                    <tr className="border-b border-[#F1E1D0] bg-[#FFFFFF] text-left text-[13px] font-bold text-[#44335A]">
+                    <tr className="border-b border-[#EAE2D6] bg-[#FFFFFF] text-left text-[13px] font-bold text-[#4E4557]">
                       <th className="px-4 py-3 whitespace-nowrap">Thời gian</th>
                       <th className="px-3 py-3">Đối tác &amp; Ghi chú</th>
                       <th className="px-3 py-3 whitespace-nowrap">Danh mục</th>
@@ -845,7 +845,7 @@ export function LedgerPage({
                       <th className="px-4 py-3 text-right whitespace-nowrap">Số tiền</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#F1E1D0]">
+                  <tbody className="divide-y divide-[#EAE2D6]">
                     {transactions.map((tx) => {
                       const cat = tx.categoryId ? categoryById.get(tx.categoryId) : undefined;
                       const isSelected = selectedTx?.id === tx.id;
@@ -854,30 +854,30 @@ export function LedgerPage({
                           key={tx.id}
                           onClick={() => setSelectedId(isSelected ? '' : tx.id)}
                           className={`cursor-pointer transition ${
-                            isSelected ? 'bg-[#FFE1D8]' : 'hover:bg-[#FFF2E4]'
+                            isSelected ? 'bg-[#F6E3DC]' : 'hover:bg-[#F5F0E8]'
                           }`}
                         >
-                          <td className="bb-num px-4 py-3 text-[13px] text-[#5C4A6B] whitespace-nowrap">
+                          <td className="bb-num px-4 py-3 text-[13px] text-[#6B6175] whitespace-nowrap">
                             {formatDateTimeVi(tx.occurredAt)}
                           </td>
                           <td className="px-3 py-3 max-w-[280px]">
-                            <div className="truncate font-bold text-[#2E1F3D]">
+                            <div className="truncate font-bold text-[#3A3142]">
                               {tx.merchantOrCounterparty || 'Giao dịch không tên'}
                             </div>
                             {(tx.counterpartyAccount || tx.counterpartyBank) && (
-                              <div className="bb-num truncate text-[12.5px] font-semibold text-[#44335A]">
+                              <div className="bb-num truncate text-[12.5px] font-semibold text-[#4E4557]">
                                 {formatCounterpartyAccount(tx.counterpartyBank, tx.counterpartyAccount)}
                               </div>
                             )}
                             {tx.note && (
-                              <div className="truncate text-[13px] text-[#5C4A6B]">{tx.note}</div>
+                              <div className="truncate text-[13px] text-[#6B6175]">{tx.note}</div>
                             )}
                           </td>
                           <td className="px-3 py-3 whitespace-nowrap">
-                            <span className="inline-flex items-center gap-2 text-[13.5px] font-medium text-[#2E1F3D]">
+                            <span className="inline-flex items-center gap-2 text-[13.5px] font-medium text-[#3A3142]">
                               <span
                                 className="inline-block h-2 w-2 shrink-0 rounded-full"
-                                style={{ backgroundColor: cat?.color || '#7A5C9A' }}
+                                style={{ backgroundColor: cat?.color || '#8C7AA3' }}
                                 aria-hidden="true"
                               />
                               <span>{cat?.name ?? 'Chưa phân loại'}</span>
@@ -887,8 +887,8 @@ export function LedgerPage({
                             <span
                               className={`inline-flex rounded-full px-2.5 py-0.5 text-[12px] font-bold ${
                                 tx.status === 'confirmed'
-                                  ? 'bg-[#D6F2E5] text-[#0D6B4A]'
-                                  : 'bg-[#FFE9B3] text-[#8F4300]'
+                                  ? 'bg-[#E2F0E8] text-[#2F7559]'
+                                  : 'bg-[#F5EAD4] text-[#86592A]'
                               }`}
                             >
                               {tx.status === 'confirmed' ? 'Đã xác nhận' : 'draft_ai'}
@@ -896,7 +896,7 @@ export function LedgerPage({
                           </td>
                           <td
                             className={`bb-num px-4 py-3 text-right font-bold whitespace-nowrap ${
-                              tx.type === 'income' ? 'text-[#0D6B4A]' : 'text-[#B8264A]'
+                              tx.type === 'income' ? 'text-[#2F7559]' : 'text-[#A8475B]'
                             }`}
                           >
                             {formatSignedVnd(tx.amountVnd, tx.type)}
@@ -909,7 +909,7 @@ export function LedgerPage({
               </div>
 
               {/* Mobile Card List (zero horizontal overflow at 390px) */}
-              <div className="divide-y divide-[#F1E1D0] md:hidden">
+              <div className="divide-y divide-[#EAE2D6] md:hidden">
                 {transactions.map((tx) => {
                   const cat = tx.categoryId ? categoryById.get(tx.categoryId) : undefined;
                   const isSelected = selectedTx?.id === tx.id;
@@ -919,16 +919,16 @@ export function LedgerPage({
                       type="button"
                       onClick={() => setSelectedId(isSelected ? '' : tx.id)}
                       className={`flex w-full flex-col gap-1.5 px-4 py-3.5 text-left transition cursor-pointer ${
-                        isSelected ? 'bg-[#FFE1D8]' : 'hover:bg-[#FFF2E4]'
+                        isSelected ? 'bg-[#F6E3DC]' : 'hover:bg-[#F5F0E8]'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <strong className="min-w-0 flex-1 truncate text-[15px] font-bold text-[#2E1F3D]">
+                        <strong className="min-w-0 flex-1 truncate text-[15px] font-bold text-[#3A3142]">
                           {tx.merchantOrCounterparty || tx.note || 'Giao dịch không tên'}
                         </strong>
                         <strong
                           className={`bb-num shrink-0 text-[15px] font-bold whitespace-nowrap ${
-                            tx.type === 'income' ? 'text-[#0D6B4A]' : 'text-[#B8264A]'
+                            tx.type === 'income' ? 'text-[#2F7559]' : 'text-[#A8475B]'
                           }`}
                         >
                           {formatSignedVnd(tx.amountVnd, tx.type)}
@@ -936,16 +936,16 @@ export function LedgerPage({
                       </div>
 
                       {(tx.counterpartyAccount || tx.counterpartyBank) && (
-                        <div className="bb-num break-all text-[12.5px] font-semibold text-[#44335A]">
+                        <div className="bb-num break-all text-[12.5px] font-semibold text-[#4E4557]">
                           STK: {formatCounterpartyAccount(tx.counterpartyBank, tx.counterpartyAccount)}
                         </div>
                       )}
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#5C4A6B]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#6B6175]">
                         <span className="inline-flex items-center gap-1.5 min-w-0">
                           <span
                             className="inline-block h-2 w-2 shrink-0 rounded-full"
-                            style={{ backgroundColor: cat?.color || '#7A5C9A' }}
+                            style={{ backgroundColor: cat?.color || '#8C7AA3' }}
                             aria-hidden="true"
                           />
                           <span className="truncate">{cat?.name ?? 'Chưa phân loại'}</span>
@@ -955,8 +955,8 @@ export function LedgerPage({
                         <span
                           className={`inline-flex rounded-full px-2 py-0.5 text-[12px] font-bold ${
                             tx.status === 'confirmed'
-                              ? 'bg-[#D6F2E5] text-[#0D6B4A]'
-                              : 'bg-[#FFE9B3] text-[#8F4300]'
+                              ? 'bg-[#E2F0E8] text-[#2F7559]'
+                              : 'bg-[#F5EAD4] text-[#86592A]'
                           }`}
                         >
                           {tx.status === 'confirmed' ? 'Đã chốt' : 'draft_ai'}
@@ -969,7 +969,7 @@ export function LedgerPage({
 
               {/* Pagination: Load More via nextCursor */}
               {nextCursor && (
-                <div className="border-t border-[#F1E1D0] bg-[#FFFFFF] px-4 py-3.5 text-center">
+                <div className="border-t border-[#EAE2D6] bg-[#FFFFFF] px-4 py-3.5 text-center">
                   <button
                     type="button"
                     onClick={() => void handleLoadMore()}
@@ -990,27 +990,27 @@ export function LedgerPage({
             aria-label="Chi tiết và chỉnh sửa giao dịch"
             className="bb-card flex min-w-0 flex-col gap-4 p-5"
           >
-            <div className="flex items-start justify-between gap-2 border-b border-[#F1E1D0] pb-3">
+            <div className="flex items-start justify-between gap-2 border-b border-[#EAE2D6] pb-3">
               <div className="min-w-0">
-                <h2 className="font-display text-[18px] font-extrabold text-[#2E1F3D]">
+                <h2 className="font-display text-[18px] font-bold text-[#3A3142]">
                   Chi tiết giao dịch
                 </h2>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <span
                     className={`inline-flex rounded-full px-2.5 py-0.5 text-[12px] font-bold ${
                       selectedTx.status === 'confirmed'
-                        ? 'bg-[#D6F2E5] text-[#0D6B4A]'
-                        : 'bg-[#FFE9B3] text-[#8F4300]'
+                        ? 'bg-[#E2F0E8] text-[#2F7559]'
+                        : 'bg-[#F5EAD4] text-[#86592A]'
                     }`}
                   >
                     {selectedTx.status === 'confirmed' ? 'Đã xác nhận' : 'Nháp AI (draft_ai)'}
                   </span>
-                  <span className="bb-num text-[12.5px] text-[#5C4A6B]">
+                  <span className="bb-num text-[12.5px] text-[#6B6175]">
                     {formatDateShortVi(selectedTx.occurredAt)}
                   </span>
                   {selectedTx.status === 'draft_ai' &&
                     selectedTx.suggestionSource === 'account_memory' && (
-                      <span className="inline-flex rounded-full bg-[#D6F2E5] px-2.5 py-0.5 text-[12px] font-bold text-[#0D6B4A]">
+                      <span className="inline-flex rounded-full bg-[#E2F0E8] px-2.5 py-0.5 text-[12px] font-bold text-[#2F7559]">
                         Gợi ý từ lịch sử STK
                       </span>
                     )}
@@ -1020,7 +1020,7 @@ export function LedgerPage({
                 type="button"
                 aria-label="Đóng khung chi tiết"
                 onClick={() => setSelectedId('')}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#5C4A6B] hover:bg-[#FFF2E4] hover:text-[#2E1F3D] cursor-pointer"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#6B6175] hover:bg-[#F5F0E8] hover:text-[#3A3142] cursor-pointer"
               >
                 <CloseIcon size={17} />
               </button>
@@ -1029,7 +1029,7 @@ export function LedgerPage({
             {editError && (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-[14px] bg-[#FFE1E8] px-3.5 py-3 text-[13.5px] font-semibold text-[#B8264A]"
+                className="flex items-start gap-2 rounded-[14px] bg-[#F7E6EA] px-3.5 py-3 text-[13.5px] font-semibold text-[#A8475B]"
               >
                 <AlertIcon size={17} className="mt-0.5 shrink-0" />
                 <span>{editError}</span>
@@ -1038,7 +1038,7 @@ export function LedgerPage({
 
             {selectedTx.attachmentId && (
               <div className="flex min-w-0 flex-col gap-2">
-                <span className="text-[13.5px] font-semibold text-[#44335A]">
+                <span className="text-[13.5px] font-semibold text-[#4E4557]">
                   Ảnh biên lai đính kèm
                 </span>
                 <ReceiptImagePreview
@@ -1050,12 +1050,12 @@ export function LedgerPage({
             )}
 
             <form onSubmit={handleSaveEditSubmit} className="flex flex-col gap-3.5" noValidate>
-              <div className="grid grid-cols-2 rounded-full border border-[#E3C9AE] bg-[#FFF2E4] p-1">
+              <div className="grid grid-cols-2 rounded-full border border-[#DDD2C3] bg-[#F5F0E8] p-1">
                 <button
                   type="button"
                   onClick={() => handleEditTypeChange('expense')}
                   className={`min-h-[38px] rounded-full text-[13.5px] font-bold transition cursor-pointer ${
-                    editType === 'expense' ? 'bg-[#FFC94D] text-[#3B2A4A]' : 'text-[#44335A]'
+                    editType === 'expense' ? 'bg-[#F1D592] text-[#3A3142]' : 'text-[#4E4557]'
                   }`}
                 >
                   Khoản chi
@@ -1064,7 +1064,7 @@ export function LedgerPage({
                   type="button"
                   onClick={() => handleEditTypeChange('income')}
                   className={`min-h-[38px] rounded-full text-[13.5px] font-bold transition cursor-pointer ${
-                    editType === 'income' ? 'bg-[#FFC94D] text-[#3B2A4A]' : 'text-[#44335A]'
+                    editType === 'income' ? 'bg-[#F1D592] text-[#3A3142]' : 'text-[#4E4557]'
                   }`}
                 >
                   Khoản thu
@@ -1072,7 +1072,7 @@ export function LedgerPage({
               </div>
 
               <label className="flex flex-col gap-1.5">
-                <span className="text-[13.5px] font-semibold text-[#44335A]">Số tiền (VND)</span>
+                <span className="text-[13.5px] font-semibold text-[#4E4557]">Số tiền (VND)</span>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -1082,7 +1082,7 @@ export function LedgerPage({
                   disabled={savingEdit}
                   required
                 />
-                <span className="bb-num text-[12.5px] text-[#5C4A6B]">
+                <span className="bb-num text-[12.5px] text-[#6B6175]">
                   {parsedEditPreview !== null
                     ? formatSignedVnd(parsedEditPreview, editType)
                     : 'Nhập số nguyên dương > 0'}
@@ -1090,7 +1090,7 @@ export function LedgerPage({
               </label>
 
               <label className="flex flex-col gap-1.5">
-                <span className="text-[13.5px] font-semibold text-[#44335A]">Danh mục</span>
+                <span className="text-[13.5px] font-semibold text-[#4E4557]">Danh mục</span>
                 <select
                   className="bb-input"
                   value={editCategoryId}
@@ -1107,7 +1107,7 @@ export function LedgerPage({
               </label>
 
               <label className="flex flex-col gap-1.5">
-                <span className="text-[13.5px] font-semibold text-[#44335A]">Nơi chi / Đối tác</span>
+                <span className="text-[13.5px] font-semibold text-[#4E4557]">Nơi chi / Đối tác</span>
                 <input
                   type="text"
                   className="bb-input"
@@ -1119,7 +1119,7 @@ export function LedgerPage({
               </label>
 
               <label className="flex flex-col gap-1.5">
-                <span className="text-[13.5px] font-semibold text-[#44335A]">
+                <span className="text-[13.5px] font-semibold text-[#4E4557]">
                   Thời gian phát sinh (UTC+7)
                 </span>
                 <input
@@ -1134,7 +1134,7 @@ export function LedgerPage({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[13.5px] font-semibold text-[#44335A]">Ngân hàng nhận</span>
+                  <span className="text-[13.5px] font-semibold text-[#4E4557]">Ngân hàng nhận</span>
                   <input
                     type="text"
                     className="bb-input"
@@ -1147,7 +1147,7 @@ export function LedgerPage({
                 </label>
 
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[13.5px] font-semibold text-[#44335A]">
+                  <span className="text-[13.5px] font-semibold text-[#4E4557]">
                     Số tài khoản nhận (đầy đủ)
                   </span>
                   <input
@@ -1163,7 +1163,7 @@ export function LedgerPage({
               </div>
 
               <label className="flex flex-col gap-1.5">
-                <span className="text-[13.5px] font-semibold text-[#44335A]">Ghi chú</span>
+                <span className="text-[13.5px] font-semibold text-[#4E4557]">Ghi chú</span>
                 <input
                   type="text"
                   className="bb-input"
@@ -1201,7 +1201,7 @@ export function LedgerPage({
                   </button>
                 )}
 
-                <div className="mt-1 border-t border-[#F1E1D0] pt-3">
+                <div className="mt-1 border-t border-[#EAE2D6] pt-3">
                   {confirmingDelete ? (
                     <div className="flex items-center justify-between gap-2">
                       <button

@@ -165,12 +165,12 @@ export function AuthPage({
   };
 
   return (
-    <div className="min-h-dvh bg-[#FFF7EC] px-4 py-8 text-[#2E1F3D] flex flex-col items-center justify-center">
+    <div className="min-h-dvh bg-[#FAF7F2] px-4 py-8 text-[#3A3142] flex flex-col items-center justify-center">
       <div className="w-full max-w-[440px] flex flex-col gap-5">
         {/* Warm Mascot Header */}
         <div className="flex flex-col items-center gap-3 text-center">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#FFEEDE] px-3.5 py-1.5 text-[13px] font-bold text-[#44335A]">
-            <LockIcon size={14} className="text-[#C23C26]" />
+          <div className="inline-flex items-center gap-2 rounded-full bg-[#F3EDE4] px-3.5 py-1.5 text-[13px] font-bold text-[#4E4557]">
+            <LockIcon size={14} className="text-[#B0574C]" />
             <span>BillBox · Sổ chi tiêu riêng tư Zero-Peek</span>
           </div>
 
@@ -179,12 +179,12 @@ export function AuthPage({
             <div className="bb-bubble px-4 py-3 text-left text-[14.5px] font-semibold leading-snug max-w-[290px]">
               {mode === 'login' ? (
                 <>
-                  Chào bạn! Mình là <span className="font-bold text-[#C23C26]">Bi</span>. Đăng nhập để mở sổ
+                  Chào bạn! Mình là <span className="font-bold text-[#B0574C]">Bi</span>. Đăng nhập để mở sổ
                   thu chi riêng chỉ mình bạn xem được nhé.
                 </>
               ) : (
                 <>
-                  Chào mừng bạn tới <span className="font-bold text-[#C23C26]">BillBox</span>! Nhập tên và mật
+                  Chào mừng bạn tới <span className="font-bold text-[#B0574C]">BillBox</span>! Nhập tên và mật
                   khẩu để kích hoạt không gian tài chính riêng của bạn.
                 </>
               )}
@@ -195,10 +195,10 @@ export function AuthPage({
         {/* Auth Card */}
         <section className="bb-card p-6 sm:p-7">
           <div className="mb-5">
-            <h1 className="font-display text-[22px] font-extrabold leading-tight text-[#2E1F3D]">
+            <h1 className="font-display text-[22px] font-bold leading-tight text-[#3A3142]">
               {mode === 'login' ? 'Đăng nhập vào sổ' : 'Kích hoạt tài khoản từ lời mời'}
             </h1>
-            <p className="mt-1 text-[13.5px] text-[#5C4A6B]">
+            <p className="mt-1 text-[13.5px] text-[#6B6175]">
               {mode === 'login'
                 ? 'Mọi giao dịch và danh mục được cô lập theo từng tài khoản.'
                 : 'Liên kết lời mời có hiệu lực 48 giờ và chỉ dùng một lần.'}
@@ -208,7 +208,7 @@ export function AuthPage({
           {sessionNotice && !errorMessage && (
             <div
               role="status"
-              className="mb-4 flex items-start gap-2.5 rounded-[14px] bg-[#FFE9B3] px-3.5 py-3 text-[13.5px] font-semibold text-[#8F4300]"
+              className="mb-4 flex items-start gap-2.5 rounded-[14px] bg-[#F5EAD4] px-3.5 py-3 text-[13.5px] font-semibold text-[#86592A]"
             >
               <AlertIcon size={17} className="mt-0.5 shrink-0" />
               <span>{sessionNotice}</span>
@@ -218,7 +218,7 @@ export function AuthPage({
           {errorMessage && (
             <div
               role="alert"
-              className="mb-4 flex items-start gap-2.5 rounded-[14px] bg-[#FFE1E8] px-3.5 py-3 text-[13.5px] font-semibold text-[#B8264A]"
+              className="mb-4 flex items-start gap-2.5 rounded-[14px] bg-[#F7E6EA] px-3.5 py-3 text-[13.5px] font-semibold text-[#A8475B]"
             >
               <AlertIcon size={17} className="mt-0.5 shrink-0" />
               <span>{errorMessage}</span>
@@ -228,7 +228,7 @@ export function AuthPage({
           {mode === 'login' ? (
             <form onSubmit={(e) => void handleLoginSubmit(e)} className="flex flex-col gap-4" noValidate>
               <label className="flex flex-col gap-1.5">
-                <span className="text-[13.5px] font-semibold text-[#44335A]">Email</span>
+                <span className="text-[13.5px] font-semibold text-[#4E4557]">Email</span>
                 <input
                   type="email"
                   name="email"
@@ -243,7 +243,7 @@ export function AuthPage({
               </label>
 
               <label className="flex flex-col gap-1.5">
-                <span className="text-[13.5px] font-semibold text-[#44335A]">Mật khẩu</span>
+                <span className="text-[13.5px] font-semibold text-[#4E4557]">Mật khẩu</span>
                 <input
                   type="password"
                   name="password"
@@ -269,7 +269,7 @@ export function AuthPage({
           ) : (
             <form onSubmit={(e) => void handleInviteSubmit(e)} className="flex flex-col gap-3.5" noValidate>
               <label className="flex flex-col gap-1.5">
-                <span className="text-[13.5px] font-semibold text-[#44335A]">Mã lời mời (Invite token)</span>
+                <span className="text-[13.5px] font-semibold text-[#4E4557]">Mã lời mời (Invite token)</span>
                 <input
                   type="text"
                   name="token"
@@ -283,7 +283,7 @@ export function AuthPage({
               </label>
 
               <label className="flex flex-col gap-1.5">
-                <span className="text-[13.5px] font-semibold text-[#44335A]">Tên hiển thị</span>
+                <span className="text-[13.5px] font-semibold text-[#4E4557]">Tên hiển thị</span>
                 <input
                   type="text"
                   name="displayName"
@@ -298,7 +298,7 @@ export function AuthPage({
               </label>
 
               <label className="flex flex-col gap-1.5">
-                <span className="text-[13.5px] font-semibold text-[#44335A]">Mật khẩu mới (tối thiểu 8 ký tự)</span>
+                <span className="text-[13.5px] font-semibold text-[#4E4557]">Mật khẩu mới (tối thiểu 8 ký tự)</span>
                 <input
                   type="password"
                   name="new-password"
@@ -314,7 +314,7 @@ export function AuthPage({
               </label>
 
               <label className="flex flex-col gap-1.5">
-                <span className="text-[13.5px] font-semibold text-[#44335A]">Nhập lại mật khẩu</span>
+                <span className="text-[13.5px] font-semibold text-[#4E4557]">Nhập lại mật khẩu</span>
                 <input
                   type="password"
                   name="confirm-password"
@@ -341,14 +341,14 @@ export function AuthPage({
           )}
 
           {/* Mode Toggle Footer */}
-          <div className="mt-5 border-t border-[#F1E1D0] pt-4 text-center text-[13.5px] text-[#5C4A6B]">
+          <div className="mt-5 border-t border-[#EAE2D6] pt-4 text-center text-[13.5px] text-[#6B6175]">
             {mode === 'login' ? (
               <>
                 Bạn vừa nhận được liên kết mời?{' '}
                 <button
                   type="button"
                   onClick={() => switchMode('invite')}
-                  className="font-bold text-[#C23C26] underline-offset-2 hover:underline cursor-pointer"
+                  className="font-bold text-[#B0574C] underline-offset-2 hover:underline cursor-pointer"
                 >
                   Kích hoạt bằng mã lời mời
                 </button>
@@ -359,7 +359,7 @@ export function AuthPage({
                 <button
                   type="button"
                   onClick={() => switchMode('login')}
-                  className="font-bold text-[#C23C26] underline-offset-2 hover:underline cursor-pointer"
+                  className="font-bold text-[#B0574C] underline-offset-2 hover:underline cursor-pointer"
                 >
                   Quay lại đăng nhập
                 </button>
@@ -367,24 +367,24 @@ export function AuthPage({
             )}
           </div>
           {/* Server Base URL Configuration */}
-          <div className="mt-4 border-t border-[#F1E1D0] pt-4">
+          <div className="mt-4 border-t border-[#EAE2D6] pt-4">
             <button
               type="button"
               onClick={() => setServerOpen((prev) => !prev)}
               aria-expanded={serverOpen}
-              className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-[12px] bg-[#FFF2E4] px-3.5 py-2 text-left text-[13.5px] font-bold text-[#44335A] transition hover:bg-[#FFEEDE] cursor-pointer"
+              className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-[12px] bg-[#F5F0E8] px-3.5 py-2 text-left text-[13.5px] font-bold text-[#4E4557] transition hover:bg-[#F3EDE4] cursor-pointer"
             >
               <span className="inline-flex min-w-0 items-center gap-2">
-                <ServerIcon size={15} className="shrink-0 text-[#C23C26]" />
+                <ServerIcon size={15} className="shrink-0 text-[#B0574C]" />
                 <span className="truncate">Cấu hình địa chỉ máy chủ</span>
               </span>
-              <span className="shrink-0 text-[12px] font-semibold text-[#5C4A6B]">
+              <span className="shrink-0 text-[12px] font-semibold text-[#6B6175]">
                 {serverOpen ? 'Thu gọn' : 'Mở'}
               </span>
             </button>
 
             {serverOpen && (
-              <div className="mt-3 flex flex-col gap-2.5 rounded-[14px] border border-[#F1E1D0] bg-[#FFF7EC]/75 p-3.5">
+              <div className="mt-3 flex flex-col gap-2.5 rounded-[14px] border border-[#EAE2D6] bg-[#FAF7F2]/75 p-3.5">
                 <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
@@ -392,8 +392,8 @@ export function AuthPage({
                     onClick={() => void applyServerBaseUrl(DEFAULT_NATIVE_API_BASE_URL)}
                     className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
                       serverUrlInput === DEFAULT_NATIVE_API_BASE_URL
-                        ? 'bg-[#C23C26] text-[#FFFFFF]'
-                        : 'border border-[#E3C9AE] bg-[#FFFFFF] text-[#44335A] hover:bg-[#FFF2E4]'
+                        ? 'bg-[#B0574C] text-[#FFFFFF]'
+                        : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F5F0E8]'
                     }`}
                   >
                     HomeServer (HTTPS)
@@ -404,8 +404,8 @@ export function AuthPage({
                     onClick={() => void applyServerBaseUrl(USB_DEBUG_API_BASE_URL)}
                     className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
                       serverUrlInput === USB_DEBUG_API_BASE_URL
-                        ? 'bg-[#C23C26] text-[#FFFFFF]'
-                        : 'border border-[#E3C9AE] bg-[#FFFFFF] text-[#44335A] hover:bg-[#FFF2E4]'
+                        ? 'bg-[#B0574C] text-[#FFFFFF]'
+                        : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F5F0E8]'
                     }`}
                   >
                     USB Debug (127.0.0.1:8095)
@@ -417,8 +417,8 @@ export function AuthPage({
                       onClick={() => void applyServerBaseUrl('')}
                       className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
                         serverUrlInput === ''
-                          ? 'bg-[#C23C26] text-[#FFFFFF]'
-                          : 'border border-[#E3C9AE] bg-[#FFFFFF] text-[#44335A] hover:bg-[#FFF2E4]'
+                          ? 'bg-[#B0574C] text-[#FFFFFF]'
+                          : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F5F0E8]'
                       }`}
                     >
                       Cùng tên miền
@@ -427,7 +427,7 @@ export function AuthPage({
                 </div>
 
                 <label className="flex flex-col gap-1">
-                  <span className="text-[12.5px] font-semibold text-[#44335A]">
+                  <span className="text-[12.5px] font-semibold text-[#4E4557]">
                     URL máy chủ tùy chỉnh
                   </span>
                   <input
@@ -456,8 +456,8 @@ export function AuthPage({
                     role="status"
                     className={`rounded-[10px] px-3 py-2 text-[12.5px] font-semibold ${
                       serverStatus.kind === 'ok'
-                        ? 'bg-[#D6F2E5] text-[#0D6B4A]'
-                        : 'bg-[#FFE1E8] text-[#B8264A]'
+                        ? 'bg-[#E2F0E8] text-[#2F7559]'
+                        : 'bg-[#F7E6EA] text-[#A8475B]'
                     }`}
                   >
                     {serverStatus.text}
@@ -469,12 +469,12 @@ export function AuthPage({
         </section>
 
         {/* Subtle Server Status */}
-        <footer className="flex flex-wrap items-center justify-center gap-2 text-[12.5px] font-medium text-[#5C4A6B]">
+        <footer className="flex flex-wrap items-center justify-center gap-2 text-[12.5px] font-medium text-[#6B6175]">
           {health ? (
             <>
               <span
                 className={`inline-block h-2 w-2 rounded-full ${
-                  health.dbConnected ? 'bg-[#0D6B4A]' : 'bg-[#8F4300]'
+                  health.dbConnected ? 'bg-[#2F7559]' : 'bg-[#86592A]'
                 }`}
               />
               <span>

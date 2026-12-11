@@ -132,10 +132,10 @@ export function OverviewPage({
       <header className="bb-hero px-4 pt-5 pb-16 md:px-7 md:pt-6 md:pb-[74px]">
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-[#2E1F3D]">
+            <h1 className="font-display text-[22px] font-bold leading-tight tracking-tight text-[#3A3142]">
               Tổng quan tài chính
             </h1>
-            <p className="mt-0.5 text-[13.5px] font-medium text-[#44335A]">
+            <p className="mt-0.5 text-[13.5px] font-medium text-[#4E4557]">
               Không gian riêng của {user.displayName} · Chỉ tính số liệu đã xác nhận
             </p>
           </div>
@@ -150,18 +150,18 @@ export function OverviewPage({
               type="button"
               onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))}
               aria-label="Tháng trước"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-[#2E1F3D] hover:bg-[#FFF2E4] cursor-pointer"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-[#3A3142] hover:bg-[#F5F0E8] cursor-pointer"
             >
               <ChevronLeftIcon size={17} />
             </button>
-            <span className="bb-num px-2 text-[13.5px] font-bold text-[#2E1F3D] whitespace-nowrap">
+            <span className="bb-num px-2 text-[13.5px] font-bold text-[#3A3142] whitespace-nowrap">
               {formatMonthLabelVi(selectedMonth)}
             </span>
             <button
               type="button"
               onClick={() => setSelectedMonth((m) => shiftMonth(m, 1))}
               aria-label="Tháng sau"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-[#2E1F3D] hover:bg-[#FFF2E4] cursor-pointer"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-[#3A3142] hover:bg-[#F5F0E8] cursor-pointer"
             >
               <ChevronRightIcon size={17} />
             </button>
@@ -169,7 +169,7 @@ export function OverviewPage({
               <button
                 type="button"
                 onClick={() => setSelectedMonth(currentVnMonth)}
-                className="ml-0.5 rounded-full bg-[#FFF2E4] px-2.5 py-1.5 text-[12px] font-bold text-[#2E1F3D] hover:bg-[#FFE1D8] cursor-pointer"
+                className="ml-0.5 rounded-full bg-[#F5F0E8] px-2.5 py-1.5 text-[12px] font-bold text-[#3A3142] hover:bg-[#F6E3DC] cursor-pointer"
               >
                 Tháng này
               </button>
@@ -182,22 +182,22 @@ export function OverviewPage({
           <PiggyBi mood={draftCount > 0 ? 'hello' : 'happy'} size={108} />
           <div
             role="status"
-            className="bb-bubble w-full max-w-[460px] px-4 py-3 text-[15px] font-semibold leading-snug text-[#2E1F3D]"
+            className="bb-bubble w-full max-w-[460px] px-4 py-3 text-[15px] font-semibold leading-snug text-[#3A3142]"
           >
             {loading && !summary ? (
               <>Đợi mình một chút nhé, mình đang tổng hợp sổ {formatMonthLabelVi(selectedMonth)} cho bạn...</>
             ) : draftCount > 0 ? (
               <>
                 Chào {user.displayName}! {formatMonthLabelVi(selectedMonth)} bạn đang giữ lại{' '}
-                <strong className="bb-num font-bold text-[#C23C26]">{savingsRate}%</strong> thu nhập. Hiện có{' '}
-                <strong className="bb-num font-bold text-[#C23C26]">{draftCount} giao dịch nháp AI</strong>{' '}
+                <strong className="bb-num font-bold text-[#B0574C]">{savingsRate}%</strong> thu nhập. Hiện có{' '}
+                <strong className="bb-num font-bold text-[#B0574C]">{draftCount} giao dịch nháp AI</strong>{' '}
                 chờ bạn duyệt 1 chạm đó.
               </>
             ) : (
               <>
                 Mọi thứ gọn gàng rồi, {user.displayName}! Không còn nháp AI chờ duyệt;{' '}
                 {formatMonthLabelVi(selectedMonth)} bạn đang giữ lại{' '}
-                <strong className="bb-num font-bold text-[#C23C26]">{savingsRate}%</strong> thu nhập đã xác
+                <strong className="bb-num font-bold text-[#B0574C]">{savingsRate}%</strong> thu nhập đã xác
                 nhận.
               </>
             )}
@@ -210,7 +210,7 @@ export function OverviewPage({
         {error && (
           <div
             role="alert"
-            className="bb-card flex flex-wrap items-center justify-between gap-3 bg-[#FFE1E8] px-5 py-4 text-[#B8264A]"
+            className="bb-card flex flex-wrap items-center justify-between gap-3 bg-[#F7E6EA] px-5 py-4 text-[#A8475B]"
           >
             <div className="flex items-center gap-2.5 text-[14px] font-semibold">
               <AlertIcon size={18} className="shrink-0" />
@@ -234,16 +234,16 @@ export function OverviewPage({
             className="bb-card flex flex-wrap items-center justify-between gap-4 px-5 py-4"
           >
             <div className="flex min-w-0 items-start gap-3.5">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[#FFE9B3] text-[#8F4300]">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[#F5EAD4] text-[#86592A]">
                 <SparkReceiptIcon size={20} />
               </span>
               <div className="min-w-0">
-                <h2 className="font-display text-[17px] font-extrabold leading-snug text-[#2E1F3D]">
+                <h2 className="font-display text-[17px] font-bold leading-snug text-[#3A3142]">
                   {draftCount} giao dịch nháp AI sẵn sàng duyệt 1 chạm
                 </h2>
-                <p className="mt-0.5 text-[13.5px] text-[#5C4A6B]">
+                <p className="mt-0.5 text-[13.5px] text-[#6B6175]">
                   Tổng nháp đang chờ:{' '}
-                  <strong className="bb-num font-bold text-[#8F4300]">{formatVnd(draftTotalVnd)}</strong> —
+                  <strong className="bb-num font-bold text-[#86592A]">{formatVnd(draftTotalVnd)}</strong> —
                   chưa cộng vào báo cáo cho đến khi bạn xác nhận.
                 </p>
               </div>
@@ -264,14 +264,14 @@ export function OverviewPage({
             className="bb-card flex flex-wrap items-center justify-between gap-4 px-5 py-4"
           >
             <div className="flex min-w-0 items-start gap-3.5">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[#D6F2E5] text-[#0D6B4A]">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[#E2F0E8] text-[#2F7559]">
                 <CheckIcon size={20} />
               </span>
               <div className="min-w-0">
-                <h2 className="font-display text-[17px] font-extrabold leading-snug text-[#2E1F3D]">
+                <h2 className="font-display text-[17px] font-bold leading-snug text-[#3A3142]">
                   Hàng đợi Duyệt AI đã sạch
                 </h2>
-                <p className="mt-0.5 text-[13.5px] text-[#5C4A6B]">
+                <p className="mt-0.5 text-[13.5px] text-[#6B6175]">
                   Không còn giao dịch nháp nào chờ xác nhận. Bạn có thể ghi nhanh giao dịch thủ công trong sổ.
                 </p>
               </div>
@@ -294,33 +294,33 @@ export function OverviewPage({
           className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4"
         >
           <article className="bb-card flex min-w-0 flex-col gap-1.5 p-4 sm:p-5">
-            <span className="text-[13.5px] font-semibold text-[#5C4A6B]">Dòng tiền ròng</span>
+            <span className="text-[13.5px] font-semibold text-[#6B6175]">Dòng tiền ròng</span>
             <strong
               className={`bb-kpi-num text-[22px] leading-tight ${
-                (summary?.netCashflowVnd ?? 0) >= 0 ? 'text-[#0D6B4A]' : 'text-[#B8264A]'
+                (summary?.netCashflowVnd ?? 0) >= 0 ? 'text-[#2F7559]' : 'text-[#A8475B]'
               }`}
             >
               {summary ? formatSignedNetVnd(summary.netCashflowVnd) : '—'}
             </strong>
-            <span className="text-[13px] text-[#5C4A6B]">
+            <span className="text-[13px] text-[#6B6175]">
               {formatMonthLabelVi(selectedMonth)} · Đã xác nhận
             </span>
           </article>
 
           <article className="bb-card flex min-w-0 flex-col gap-1.5 p-4 sm:p-5">
-            <span className="text-[13.5px] font-semibold text-[#5C4A6B]">Thu đã xác nhận</span>
-            <strong className="bb-kpi-num text-[21px] leading-tight text-[#0D6B4A]">
+            <span className="text-[13.5px] font-semibold text-[#6B6175]">Thu đã xác nhận</span>
+            <strong className="bb-kpi-num text-[21px] leading-tight text-[#2F7559]">
               {summary ? `+${formatVnd(summary.confirmedIncomeVnd)}` : '—'}
             </strong>
-            <span className="text-[13px] text-[#5C4A6B]">Tổng khoản thu đã chốt</span>
+            <span className="text-[13px] text-[#6B6175]">Tổng khoản thu đã chốt</span>
           </article>
 
           <article className="bb-card flex min-w-0 flex-col gap-1.5 p-4 sm:p-5">
-            <span className="text-[13.5px] font-semibold text-[#5C4A6B]">Chi đã xác nhận</span>
-            <strong className="bb-kpi-num text-[21px] leading-tight text-[#B8264A]">
+            <span className="text-[13.5px] font-semibold text-[#6B6175]">Chi đã xác nhận</span>
+            <strong className="bb-kpi-num text-[21px] leading-tight text-[#A8475B]">
               {summary ? `-${formatVnd(summary.confirmedExpenseVnd)}` : '—'}
             </strong>
-            <span className="text-[13px] text-[#5C4A6B]">
+            <span className="text-[13px] text-[#6B6175]">
               {draftTotalVnd > 0
                 ? `Chưa cộng ${formatVnd(draftTotalVnd)} nháp AI`
                 : 'Chỉ tính giao dịch đã xác nhận'}
@@ -328,17 +328,17 @@ export function OverviewPage({
           </article>
 
           <article className="bb-card flex min-w-0 flex-col gap-1.5 p-4 sm:p-5">
-            <span className="text-[13.5px] font-semibold text-[#5C4A6B]">Tỉ lệ giữ lại</span>
-            <strong className="bb-kpi-num text-[21px] leading-tight text-[#2E1F3D]">
+            <span className="text-[13.5px] font-semibold text-[#6B6175]">Tỉ lệ giữ lại</span>
+            <strong className="bb-kpi-num text-[21px] leading-tight text-[#3A3142]">
               {summary ? `${savingsRate}%` : '—'}
             </strong>
-            <div className="my-1 h-2 w-full overflow-hidden rounded-full bg-[#F1E1D0]" aria-hidden="true">
+            <div className="my-1 h-2 w-full overflow-hidden rounded-full bg-[#EAE2D6]" aria-hidden="true">
               <div
-                className="h-full rounded-full bg-[#FFA38B] transition-[width] duration-200"
+                className="h-full rounded-full bg-[#E9B8A6] transition-[width] duration-200"
                 style={{ width: `${savingsRate}%` }}
               />
             </div>
-            <span className="text-[13px] text-[#5C4A6B]">
+            <span className="text-[13px] text-[#6B6175]">
               {(summary?.confirmedIncomeVnd ?? 0) > 0
                 ? 'Tính trên thu & chi đã xác nhận'
                 : 'Chưa có khoản thu trong tháng'}
@@ -352,20 +352,20 @@ export function OverviewPage({
           <section className="bb-card flex min-w-0 flex-col gap-4 p-5">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h2 className="font-display text-[17.5px] font-extrabold text-[#2E1F3D]">
+                <h2 className="font-display text-[17.5px] font-bold text-[#3A3142]">
                   Dòng tiền 6 tháng
                 </h2>
-                <p className="text-[13.5px] text-[#5C4A6B]">
+                <p className="text-[13.5px] text-[#6B6175]">
                   Thu &amp; Chi đã xác nhận đến {formatMonthLabelVi(selectedMonth)}
                 </p>
               </div>
-              <div className="flex items-center gap-3 text-[13px] font-semibold text-[#44335A]">
+              <div className="flex items-center gap-3 text-[13px] font-semibold text-[#4E4557]">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#FFA38B]" />
+                  <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#E9B8A6]" />
                   Thu
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#7A5C9A]" />
+                  <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#8C7AA3]" />
                   Chi
                 </span>
               </div>
@@ -373,18 +373,18 @@ export function OverviewPage({
 
             <div className="relative min-w-0">
               {activeHoverPoint && (
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#E3C9AE] bg-[#FFF2E4] px-3.5 py-2 text-[13px]">
-                  <strong className="font-bold text-[#2E1F3D]">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#DDD2C3] bg-[#F5F0E8] px-3.5 py-2 text-[13px]">
+                  <strong className="font-bold text-[#3A3142]">
                     {formatMonthLabelVi(activeHoverPoint.month)}
                   </strong>
                   <div className="flex flex-wrap items-center gap-3">
-                    <span className="bb-num font-bold text-[#0D6B4A]">
+                    <span className="bb-num font-bold text-[#2F7559]">
                       Thu: +{formatVnd(activeHoverPoint.incomeVnd)}
                     </span>
-                    <span className="bb-num font-bold text-[#B8264A]">
+                    <span className="bb-num font-bold text-[#A8475B]">
                       Chi: -{formatVnd(activeHoverPoint.expenseVnd)}
                     </span>
-                    <span className="bb-num font-bold text-[#2E1F3D]">
+                    <span className="bb-num font-bold text-[#3A3142]">
                       Ròng: {formatSignedNetVnd(activeHoverPoint.incomeVnd - activeHoverPoint.expenseVnd)}
                     </span>
                   </div>
@@ -392,7 +392,7 @@ export function OverviewPage({
               )}
 
               {cashflow6m.length === 0 ? (
-                <div className="rounded-[16px] bg-[#FFF2E4] px-4 py-8 text-center text-[14px] text-[#5C4A6B]">
+                <div className="rounded-[16px] bg-[#F5F0E8] px-4 py-8 text-center text-[14px] text-[#6B6175]">
                   {loading ? 'Đang tải biểu đồ dòng tiền...' : 'Chưa có dữ liệu 6 tháng gần nhất.'}
                 </div>
               ) : (
@@ -411,14 +411,14 @@ export function OverviewPage({
                           x2="448"
                           y1={y}
                           y2={y}
-                          stroke="#F1E1D0"
+                          stroke="#EAE2D6"
                           strokeDasharray="3 3"
                         />
                         <text
                           x="50"
                           y={y + 4}
                           textAnchor="end"
-                          fill="#44335A"
+                          fill="#4E4557"
                           fontSize="12"
                           fontFamily="'Be Vietnam Pro', system-ui, sans-serif"
                           style={{ fontVariantNumeric: 'tabular-nums' }}
@@ -429,7 +429,7 @@ export function OverviewPage({
                     );
                   })}
 
-                  <line x1="58" x2="448" y1="152" y2="152" stroke="#E3C9AE" />
+                  <line x1="58" x2="448" y1="152" y2="152" stroke="#DDD2C3" />
 
                   {cashflow6m.map((pt, idx) => {
                     const groupX = 70 + idx * 63;
@@ -464,10 +464,10 @@ export function OverviewPage({
                             width={16}
                             height={incH}
                             rx={4}
-                            fill="#FFA38B"
+                            fill="#E9B8A6"
                           />
                         ) : (
-                          <rect x={groupX} y={149} width={16} height={3} rx={1.5} fill="#F1E1D0" />
+                          <rect x={groupX} y={149} width={16} height={3} rx={1.5} fill="#EAE2D6" />
                         )}
                         {expH > 0 ? (
                           <rect
@@ -476,16 +476,16 @@ export function OverviewPage({
                             width={16}
                             height={expH}
                             rx={4}
-                            fill="#7A5C9A"
+                            fill="#8C7AA3"
                           />
                         ) : (
-                          <rect x={groupX + 20} y={149} width={16} height={3} rx={1.5} fill="#F1E1D0" />
+                          <rect x={groupX + 20} y={149} width={16} height={3} rx={1.5} fill="#EAE2D6" />
                         )}
                         <text
                           x={groupX + 18}
                           y={173}
                           textAnchor="middle"
-                          fill={pt.month === selectedMonth ? '#C23C26' : '#44335A'}
+                          fill={pt.month === selectedMonth ? '#B0574C' : '#4E4557'}
                           fontSize="12.5"
                           fontWeight={pt.month === selectedMonth ? '700' : '600'}
                           fontFamily="'Be Vietnam Pro', system-ui, sans-serif"
@@ -503,17 +503,17 @@ export function OverviewPage({
           {/* Expense by Category Ranking */}
           <section className="bb-card flex min-w-0 flex-col gap-4 p-5">
             <div>
-              <h2 className="font-display text-[17.5px] font-extrabold text-[#2E1F3D]">
+              <h2 className="font-display text-[17.5px] font-bold text-[#3A3142]">
                 Chi tiêu theo danh mục
               </h2>
-              <p className="text-[13.5px] text-[#5C4A6B]">
+              <p className="text-[13.5px] text-[#6B6175]">
                 {formatMonthLabelVi(selectedMonth)} · Chỉ tính khoản chi đã xác nhận
               </p>
             </div>
 
             {expenseByCategory.length === 0 ? (
-              <div className="flex flex-1 flex-col items-center justify-center rounded-[16px] bg-[#FFF2E4] px-4 py-8 text-center">
-                <p className="text-[14px] font-semibold text-[#44335A]">
+              <div className="flex flex-1 flex-col items-center justify-center rounded-[16px] bg-[#F5F0E8] px-4 py-8 text-center">
+                <p className="text-[14px] font-semibold text-[#4E4557]">
                   {loading
                     ? 'Đang tổng hợp danh mục chi tiêu...'
                     : `Chưa có khoản chi đã xác nhận trong ${formatMonthLabelVi(selectedMonth)}.`}
@@ -535,11 +535,11 @@ export function OverviewPage({
                     totalCategoryExpenseVnd > 0
                       ? Math.round((item.totalVnd / totalCategoryExpenseVnd) * 100)
                       : 0;
-                  const dotColor = item.color || '#7A5C9A';
+                  const dotColor = item.color || '#8C7AA3';
                   return (
                     <div key={item.categoryId ?? 'uncategorized'} className="flex flex-col gap-1.5">
                       <div className="flex items-center justify-between gap-2 text-[14px]">
-                        <span className="flex min-w-0 items-center gap-2 font-semibold text-[#2E1F3D]">
+                        <span className="flex min-w-0 items-center gap-2 font-semibold text-[#3A3142]">
                           <span
                             className="inline-block h-2 w-2 shrink-0 rounded-full"
                             style={{ backgroundColor: dotColor }}
@@ -547,12 +547,12 @@ export function OverviewPage({
                           />
                           <span className="truncate">{item.categoryName || 'Chưa phân loại'}</span>
                         </span>
-                        <span className="bb-num shrink-0 font-bold text-[#2E1F3D]">
+                        <span className="bb-num shrink-0 font-bold text-[#3A3142]">
                           {formatVnd(item.totalVnd)}{' '}
-                          <span className="text-[13px] font-medium text-[#5C4A6B]">({pct}%)</span>
+                          <span className="text-[13px] font-medium text-[#6B6175]">({pct}%)</span>
                         </span>
                       </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-[#FFF2E4]" aria-hidden="true">
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-[#F5F0E8]" aria-hidden="true">
                         <div
                           className="h-full rounded-full transition-[width] duration-200"
                           style={{
@@ -573,17 +573,17 @@ export function OverviewPage({
         <section className="bb-card flex min-w-0 flex-col gap-3 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-display text-[17.5px] font-extrabold text-[#2E1F3D]">
+              <h2 className="font-display text-[17.5px] font-bold text-[#3A3142]">
                 5 giao dịch gần nhất
               </h2>
-              <p className="text-[13.5px] text-[#5C4A6B]">
+              <p className="text-[13.5px] text-[#6B6175]">
                 Chạm một dòng để mở chi tiết trong Sổ giao dịch
               </p>
             </div>
             <button
               type="button"
               onClick={() => onOpenLedger()}
-              className="bb-btn-ghost min-h-[38px] px-3 py-1.5 text-[13.5px] text-[#C23C26]"
+              className="bb-btn-ghost min-h-[38px] px-3 py-1.5 text-[13.5px] text-[#B0574C]"
             >
               <span>Xem toàn bộ sổ</span>
               <ArrowRightIcon size={15} />
@@ -591,13 +591,13 @@ export function OverviewPage({
           </div>
 
           {recentTransactions.length === 0 ? (
-            <div className="rounded-[16px] bg-[#FFF2E4] px-4 py-7 text-center text-[14px] text-[#5C4A6B]">
+            <div className="rounded-[16px] bg-[#F5F0E8] px-4 py-7 text-center text-[14px] text-[#6B6175]">
               {loading
                 ? 'Đang tải giao dịch gần nhất...'
                 : 'Chưa có giao dịch nào trong sổ của bạn.'}
             </div>
           ) : (
-            <div className="divide-y divide-[#F1E1D0]">
+            <div className="divide-y divide-[#EAE2D6]">
               {recentTransactions.map((tx) => {
                 const cat = tx.categoryId ? categoryById.get(tx.categoryId) : undefined;
                 return (
@@ -605,19 +605,19 @@ export function OverviewPage({
                     key={tx.id}
                     type="button"
                     onClick={() => onOpenLedger(tx.id)}
-                    className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-[14px] px-2.5 py-2.5 text-left transition hover:bg-[#FFF2E4] cursor-pointer"
+                    className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-[14px] px-2.5 py-2.5 text-left transition hover:bg-[#F5F0E8] cursor-pointer"
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <span
                         className="inline-block h-2 w-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: cat?.color || '#7A5C9A' }}
+                        style={{ backgroundColor: cat?.color || '#8C7AA3' }}
                         aria-hidden="true"
                       />
                       <div className="min-w-0">
-                        <div className="truncate text-[14.5px] font-bold text-[#2E1F3D]">
+                        <div className="truncate text-[14.5px] font-bold text-[#3A3142]">
                           {tx.merchantOrCounterparty || tx.note || 'Giao dịch không tên'}
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[13px] text-[#5C4A6B]">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[13px] text-[#6B6175]">
                           <span>{cat?.name ?? 'Chưa phân loại'}</span>
                           <span aria-hidden="true">·</span>
                           <span className="bb-num">{formatDateShortVi(tx.occurredAt)}</span>
@@ -629,15 +629,15 @@ export function OverviewPage({
                       <span
                         className={`inline-flex rounded-full px-2.5 py-0.5 text-[12px] font-bold ${
                           tx.status === 'confirmed'
-                            ? 'bg-[#D6F2E5] text-[#0D6B4A]'
-                            : 'bg-[#FFE9B3] text-[#8F4300]'
+                            ? 'bg-[#E2F0E8] text-[#2F7559]'
+                            : 'bg-[#F5EAD4] text-[#86592A]'
                         }`}
                       >
                         {tx.status === 'confirmed' ? 'Đã chốt' : 'Nháp AI'}
                       </span>
                       <strong
                         className={`bb-num text-[14.5px] font-bold whitespace-nowrap ${
-                          tx.type === 'income' ? 'text-[#0D6B4A]' : 'text-[#B8264A]'
+                          tx.type === 'income' ? 'text-[#2F7559]' : 'text-[#A8475B]'
                         }`}
                       >
                         {formatSignedVnd(tx.amountVnd, tx.type)}
@@ -653,24 +653,24 @@ export function OverviewPage({
         {/* Compact Bottom Health Strip */}
         <footer
           aria-label="Trạng thái hệ thống"
-          className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-[18px] bg-[#FFF2E4] px-4 py-3 text-[13px] font-medium text-[#44335A]"
+          className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-[18px] bg-[#F5F0E8] px-4 py-3 text-[13px] font-medium text-[#4E4557]"
         >
           <div className="flex items-center gap-2">
             <span
               className={`inline-block h-2 w-2 rounded-full ${
-                health?.dbConnected ? 'bg-[#0D6B4A]' : 'bg-[#8F4300]'
+                health?.dbConnected ? 'bg-[#2F7559]' : 'bg-[#86592A]'
               }`}
             />
             <span>
               API {health ? health.status.toUpperCase() : 'Đang kiểm tra'} · Schema{' '}
-              <strong className="bb-num font-bold text-[#2E1F3D]">
+              <strong className="bb-num font-bold text-[#3A3142]">
                 {health?.dbSchema ?? '—'}
               </strong>
             </span>
           </div>
 
           <div className="flex items-center gap-1.5">
-            <SettingsShieldIcon size={15} className="text-[#0D6B4A]" />
+            <SettingsShieldIcon size={15} className="text-[#2F7559]" />
             <span>
               {health?.dbConnected ? 'PostgreSQL đã kết nối' : 'DB chưa kết nối'} · Bảo vệ Zero-Peek
             </span>
