@@ -343,11 +343,14 @@
 
 .ledger-mast { background:#f1ded2; border-bottom:1px solid #dccbc0 }
 .ledger-emblem { display:grid; place-items:center; width:46px; height:46px; border-radius:15px; background:#faf3ec; color:#88584d }
-.ledger-tabs,.ledger-view-switch,.ledger-types { display:flex; align-items:center }
+.ledger-tabs,.ledger-view-switch,.ledger-types { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); align-items:stretch }
 .ledger-tabs { padding:0 14px }
-.ledger-tabs button,.ledger-view-switch button { flex:1; min-height:44px; display:flex; gap:7px; align-items:center; justify-content:center; font-size:14px; font-weight:600 }
-.ledger-tabs button { border-bottom:3px solid transparent; min-height:48px }
-.ledger-tabs [aria-current=page] { color:#824239; border-color:#a45045 }
+.ledger-tabs button,.ledger-view-switch button,.ledger-types button { display:flex; align-items:center; justify-content:center; text-align:center; line-height:1.3 }
+.ledger-tabs button,.ledger-view-switch button { min-height:44px; gap:7px; font-size:14px; font-weight:600 }
+.ledger-tabs button svg,.ledger-view-switch button svg { flex:none }
+.ledger-tabs button { position:relative; min-height:48px }
+.ledger-tabs [aria-current=page] { color:#824239 }
+.ledger-tabs [aria-current=page]::after { content:""; position:absolute; inset:auto 0 0; height:3px; background:#a45045 }
 .ledger-view-switch,.ledger-types { background:#efe8de; border-radius:22px; padding:3px }
 .ledger-view-switch [aria-pressed=true] { border-radius:20px; background:white; box-shadow:0 1px 4px #3a314221 }
 .ledger-tool { width:44px; height:44px; display:grid; place-items:center; border:1px solid #ddd2c3; border-radius:50%; background:white }
@@ -359,7 +362,8 @@
 .journal-entry { border-bottom:1px solid #eae2d6 }
 .journal-entry[aria-pressed=true] { background:#f6e3dc }
 .journal-entry time,.journal-entry small,.journal-day small,.journal-category small,.deposit-row small { color:#6b6175; font-size:12px; font-weight:400 }
-.journal-entry b,.deposit-row>strong { white-space:nowrap; font-size:13px }
+.journal-entry b,.deposit-row>strong { white-space:nowrap; font-size:13px; font-variant-numeric:tabular-nums }
+.journal-entry b { flex:none; align-self:center; text-align:right }
 .journal-category,.deposit-row { background:white; border:1px solid #eae2d6; border-radius:15px; padding:0 12px; margin-bottom:8px }
 .journal-category summary { cursor:pointer; justify-content:space-between; font-weight:600 }
 .journal-category summary::after { content:"⌄" }

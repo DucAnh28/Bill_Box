@@ -508,7 +508,7 @@ export function LedgerPage({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setTypeFilter(chip.id)}
-                className={`min-h-[40px] rounded-full px-3.5 py-1.5 text-[13.5px] font-bold transition cursor-pointer ${
+                className={`min-h-[44px] rounded-full px-2.5 py-1.5 text-[13.5px] font-bold whitespace-nowrap transition cursor-pointer ${
                   active
                     ? 'bg-white text-[#3A3142] shadow-sm'
                     : 'text-[#4E4557] hover:bg-white/60'
@@ -955,8 +955,11 @@ export function LedgerPage({
                       }}>
                       <time dateTime={tx.occurredAt}>{groupBy === 'day' ? toVietnamDateTimeLocalValue(tx.occurredAt).slice(11, 16) : toVietnamDateTimeLocalValue(tx.occurredAt).slice(5, 10).split('-').reverse().join('/')}</time>
                       <span className="min-w-0 flex-1 text-left">
-                        <strong className="block truncate">{tx.merchantOrCounterparty || tx.note || 'Giao dịch không tên'}</strong>
-                        <small>{tx.status === 'draft_ai' ? 'Nháp AI · ' : ''}{categoryById.get(tx.categoryId ?? '')?.name ?? 'Chưa phân loại'}</small>
+                        <strong className="block truncate">{tx.merchantOrCounterparty || 'Chưa có đối tác'}</strong>
+                        <small className="block truncate font-medium">{tx.status === 'draft_ai' ? 'Nháp AI · ' : ''}{categoryById.get(tx.categoryId ?? '')?.name ?? 'Chưa phân loại'}</small>
+                        {tx.note?.trim() && (
+                          <small className="block truncate">{tx.note}</small>
+                        )}
                       </span>
                       <b className={tx.type === 'income' ? 'text-[#2F7559]' : 'text-[#A8475B]'}>{formatSignedVnd(tx.amountVnd, tx.type)}</b>
                     </button>
