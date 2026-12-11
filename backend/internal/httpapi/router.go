@@ -103,6 +103,7 @@ func NewRouter(cfg config.Config, deps Dependencies) http.Handler {
 					receiptGroup.Use(requireReceipts(deps.Receipts))
 					receiptGroup.Post("/receipts/upload", handleUploadReceipt(deps.Receipts))
 					receiptGroup.Get("/receipt-jobs", handleListReceiptJobs(deps.Receipts))
+					receiptGroup.Delete("/receipt-jobs/failed", handleClearFailedJobs(deps.Receipts))
 					receiptGroup.Get("/receipt-jobs/{id}", handleGetReceiptJob(deps.Receipts))
 					receiptGroup.Post("/receipt-jobs/{id}/retry", handleRetryReceiptJob(deps.Receipts))
 					receiptGroup.Get("/attachments/{id}/file", handleGetAttachmentFile(deps.Receipts))

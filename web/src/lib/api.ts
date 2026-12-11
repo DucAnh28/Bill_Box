@@ -550,6 +550,10 @@ export function getReceiptJob(id: string, signal?: AbortSignal): Promise<Receipt
   return request<ReceiptJobResponse>(`/api/v1/receipt-jobs/${encodeURIComponent(id)}`, { signal });
 }
 
+export function clearFailedJobs() {
+  return request<{ deleted: number }>('/api/v1/receipt-jobs/failed', { method: 'DELETE' });
+}
+
 export function retryReceiptJob(id: string): Promise<ReceiptJobResponse> {
   return request<ReceiptJobResponse>(`/api/v1/receipt-jobs/${encodeURIComponent(id)}/retry`, {
     method: 'POST',
