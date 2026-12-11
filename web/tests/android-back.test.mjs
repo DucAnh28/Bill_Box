@@ -17,3 +17,8 @@ for (const tab of ['ledger', 'receipts', 'settings']) {
 test('Back from the overview root exits', () => {
   assert.equal(androidBackDestination('overview', null), 'exit');
 });
+
+test('Back from administration returns to personal settings before overview', () => {
+  assert.equal(androidBackDestination('settings', null, true), 'settings');
+  assert.equal(androidBackDestination('settings', null, false), 'overview');
+});

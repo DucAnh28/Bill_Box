@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { App as NativeApp } from '@capacitor/app';
 import { androidBackDestination } from './lib/androidBack';
 import type { AuthResponse, Category, HealthResponse, User } from './types/api';
@@ -28,7 +28,7 @@ import { ReceiptsPage } from './pages/ReceiptsPage';
 import { LedgerPage } from './pages/LedgerPage';
 import { DepositsPage } from './pages/DepositsPage';
 import { listenDepositTaps, syncDepositReminders } from './lib/depositReminders';
-import { SettingsPage } from './pages/SettingsPage';
+
 
 interface InviteRouteInfo {
   isInviteRoute: boolean;
@@ -66,6 +66,8 @@ function parseInviteRoute(): InviteRouteInfo {
   return { isInviteRoute: false, token: '' };
 }
 
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+
 export default function App() {
   const nativeAndroid = isNativeAndroid();
   const [inviteRoute] = useState<InviteRouteInfo>(() => parseInviteRoute());
@@ -74,6 +76,7 @@ export default function App() {
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [adminOpen, setAdminOpen] = useState(false);
   const [depositView, setDepositView] = useState<string | null>(null);
   const [depositTap, setDepositTap] = useState<{ owner: string; id: string } | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -89,14 +92,15 @@ export default function App() {
   userRef.current = user;
 
   const selectTab = useCallback((tab: NavTab) => {
+    setAdminOpen(false);
     setDepositView(null);
     setActiveTab(tab);
   }, []);
 
-  const navigationRef = useRef({ activeTab, depositView });
+  const navigationRef = useRef({ activeTab, depositView, adminOpen });
   useLayoutEffect(() => {
-    navigationRef.current = { activeTab, depositView };
-  }, [activeTab, depositView]);
+    navigationRef.current = { activeTab, depositView, adminOpen };
+  }, [activeTab, depositView, adminOpen]);
 
   useEffect(() => {
     if (!nativeAndroid) return;
@@ -104,7 +108,7 @@ export default function App() {
     const listener = NativeApp.addListener('backButton', () => {
       if (!active) return;
       const current = navigationRef.current;
-      const destination = androidBackDestination(current.activeTab, current.depositView);
+      const destination = androidBackDestination(current.activeTab, current.depositView, current.adminOpen);
       if (destination === 'exit') void NativeApp.exitApp();
       else selectTab(destination);
     });
@@ -142,6 +146,7 @@ export default function App() {
   }, []);
 
   const resetToLoggedOut = useCallback((reason?: string) => {
+    setAdminOpen(false);
     void syncDepositReminders(null).catch(() => {});
     setDepositTap(null);
     setDepositView(null);
@@ -469,17 +474,21 @@ export default function App() {
       )}
 
       {activeTab === 'settings' && (
-        <SettingsPage
-          user={user}
-          categories={categories}
-          health={health}
-          appUpdateInfo={appUpdateInfo}
-          onAppUpdateInfoChange={setAppUpdateInfo}
-          onCategoriesChange={reloadCategories}
-          onHealthUpdate={setHealth}
-          onLogout={handleLogout}
-          onNotify={showNotice}
-        />
+        <Suspense fallback={<p role="status" className="p-4">Đang mở Cài đặt…</p>}>
+          <SettingsPage
+            adminOpen={adminOpen}
+            onAdminChange={setAdminOpen}
+            user={user}
+            categories={categories}
+            health={health}
+            appUpdateInfo={appUpdateInfo}
+            onAppUpdateInfoChange={setAppUpdateInfo}
+            onCategoriesChange={reloadCategories}
+            onHealthUpdate={setHealth}
+            onLogout={handleLogout}
+            onNotify={showNotice}
+          />
+        </Suspense>
       )}
     </AppShell>
   );

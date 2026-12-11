@@ -1,11 +1,6 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { Category, HealthResponse, TransactionType, User, UserInvite } from '../types/api';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import type { Category, HealthResponse, TransactionType, User } from '../types/api';
 import {
-  adminCreateInvite,
-  adminListInvites,
-  adminListUsers,
-  adminRevokeInvite,
-  adminUpdateUser,
   ApiError,
   createCategory,
   deleteCategory,
@@ -26,7 +21,12 @@ import {
   type AppUpdateCheckResult,
   type AppUpdateProgress,
 } from '../lib/mobile';
-import { formatDateTimeVi } from '../lib/format';
+import { getInitials } from '../lib/format';
+import { parseReminderTime } from '../lib/reminderTime';
+import { SettingsGroup, ReminderTimeFields } from '../components/SettingsLayout';
+import { SettingsSurface } from '../components/SettingsSurface';
+import { AdminSettings } from './AdminSettings';
+import './SettingsPage.css';
 import {
   AlertIcon,
   BellIcon,
@@ -39,6 +39,8 @@ import {
   RefreshIcon,
   ServerIcon,
   SettingsShieldIcon,
+  ChevronRightIcon,
+  LedgerIcon,
   TrashIcon,
 } from '../components/Icons';
 
@@ -55,6 +57,8 @@ const COLOR_PRESETS = [
 
 interface SettingsPageProps {
   user: User;
+  adminOpen: boolean;
+  onAdminChange: (open: boolean) => void;
   categories: Category[];
   health: HealthResponse | null;
   appUpdateInfo?: AppUpdateCheckResult | null;
@@ -65,8 +69,10 @@ interface SettingsPageProps {
   onNotify: (kind: 'success' | 'error' | 'info', text: string) => void;
 }
 
-export function SettingsPage({
+export default function SettingsPage({
   user,
+  adminOpen,
+  onAdminChange,
   categories,
   health,
   appUpdateInfo = null,
@@ -99,12 +105,10 @@ export function SettingsPage({
   const [savingApiUrl, setSavingApiUrl] = useState(false);
   const [apiUrlError, setApiUrlError] = useState<string | null>(null);
 
-  const initialReminder = getReminderSettings();
+  const [initialReminder] = useState(getReminderSettings);
   const [reminderEnabled, setReminderEnabled] = useState<boolean>(initialReminder.enabled);
-  const [reminderTime, setReminderTime] = useState<string>(
-    () =>
-      `${String(initialReminder.hour).padStart(2, '0')}:${String(initialReminder.minute).padStart(2, '0')}`,
-  );
+  const [hourText, setHourText] = useState(() => String(initialReminder.hour).padStart(2, '0'));
+  const [minuteText, setMinuteText] = useState(() => String(initialReminder.minute).padStart(2, '0'));
   const [savingReminder, setSavingReminder] = useState(false);
   const [reminderError, setReminderError] = useState<string | null>(null);
 
@@ -114,16 +118,6 @@ export function SettingsPage({
   const [installingUpdate, setInstallingUpdate] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<AppUpdateProgress | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
-
-  // Admin Zero-Peek state (only loaded when user.role === 'admin')
-  const isAdmin = user.role === 'admin';
-  const [invites, setInvites] = useState<UserInvite[]>([]);
-  const [users, setUsers] = useState<User[]>([]);
-  const [adminLoading, setAdminLoading] = useState(false);
-  const [adminError, setAdminError] = useState<string | null>(null);
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [sendingInvite, setSendingInvite] = useState(false);
-  const [adminActionId, setAdminActionId] = useState<string | null>(null);
 
   const refreshHealth = useCallback(async () => {
     setCheckingHealth(true);
@@ -256,21 +250,18 @@ export function SettingsPage({
   const handleSaveReminder = async (e: FormEvent) => {
     e.preventDefault();
     setReminderError(null);
-    const [hourStr = '21', minuteStr = '00'] = reminderTime.split(':');
-    const hour = Number.parseInt(hourStr, 10);
-    const minute = Number.parseInt(minuteStr, 10);
-    if (!Number.isFinite(hour) || !Number.isFinite(minute)) {
-      setReminderError('Vui lòng chọn giờ nhắc hợp lệ (HH:MM).');
+    const time = parseReminderTime(hourText, minuteText) ?? (reminderEnabled ? null : getReminderSettings());
+    if (!time) {
+      setReminderError('Nhập giờ từ 0 đến 23 và phút từ 0 đến 59.');
       return;
     }
 
     setSavingReminder(true);
     try {
-      const result = await saveDailyReminder(reminderEnabled, hour, minute);
+      const result = await saveDailyReminder(reminderEnabled, time.hour, time.minute);
       setReminderEnabled(result.settings.enabled);
-      setReminderTime(
-        `${String(result.settings.hour).padStart(2, '0')}:${String(result.settings.minute).padStart(2, '0')}`,
-      );
+      setHourText(String(result.settings.hour).padStart(2, '0'));
+      setMinuteText(String(result.settings.minute).padStart(2, '0'));
 
       if (result.permissionDenied) {
         const msg =
@@ -298,40 +289,6 @@ export function SettingsPage({
       setSavingReminder(false);
     }
   };
-
-  const loadAdminData = useCallback(
-    async (signal?: AbortSignal) => {
-      if (!isAdmin) return;
-      setAdminLoading(true);
-      setAdminError(null);
-      try {
-        const [invResp, usrResp] = await Promise.all([
-          adminListInvites(signal),
-          adminListUsers(signal),
-        ]);
-        if (signal?.aborted) return;
-        setInvites(invResp.invites);
-        setUsers(usrResp.users);
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        setAdminError(
-          err instanceof ApiError ? err.message : 'Không tải được dữ liệu quản trị Zero-Peek.',
-        );
-      } finally {
-        if (!signal?.aborted) {
-          setAdminLoading(false);
-        }
-      }
-    },
-    [isAdmin],
-  );
-
-  useEffect(() => {
-    if (!isAdmin) return;
-    const controller = new AbortController();
-    void loadAdminData(controller.signal);
-    return () => controller.abort();
-  }, [isAdmin, loadAdminData]);
 
   const handleAddCategory = async (e: FormEvent) => {
     e.preventDefault();
@@ -411,340 +368,312 @@ export function SettingsPage({
     }
   };
 
-  const handleCreateInvite = async (e: FormEvent) => {
-    e.preventDefault();
-    const trimmed = inviteEmail.trim();
-    if (!trimmed) return;
-    setSendingInvite(true);
-    setAdminError(null);
-    try {
-      const resp = await adminCreateInvite(trimmed);
-      setInvites((prev) => [resp.invite, ...prev]);
-      setInviteEmail('');
-      onNotify('success', `Đã gửi lời mời 48 giờ tới ${resp.invite.email}.`);
-    } catch (err) {
-      setAdminError(err instanceof ApiError ? err.message : 'Không thể tạo lời mời.');
-    } finally {
-      setSendingInvite(false);
+  const restoreAdminFocus = useRef(false);
+  const focusAdminTrigger = useCallback((button: HTMLButtonElement | null) => {
+    if (button && restoreAdminFocus.current) {
+      button.focus();
+      restoreAdminFocus.current = false;
     }
-  };
+  }, []);
 
-  const handleRevokeInvite = async (invite: UserInvite) => {
-    setAdminActionId(invite.id);
-    setAdminError(null);
-    try {
-      await adminRevokeInvite(invite.id);
-      setInvites((prev) => prev.filter((item) => item.id !== invite.id));
-      onNotify('info', `Đã thu hồi lời mời gửi tới ${invite.email}.`);
-    } catch (err) {
-      setAdminError(err instanceof ApiError ? err.message : 'Không thể thu hồi lời mời.');
-    } finally {
-      setAdminActionId(null);
-    }
-  };
-
-  const handleToggleUserStatus = async (target: User) => {
-    const nextStatus = target.status === 'active' ? 'disabled' : 'active';
-    setAdminActionId(target.id);
-    setAdminError(null);
-    try {
-      const resp = await adminUpdateUser(target.id, { status: nextStatus });
-      setUsers((prev) => prev.map((u) => (u.id === resp.user.id ? resp.user : u)));
-      onNotify(
-        'success',
-        nextStatus === 'active'
-          ? `Đã mở lại tài khoản ${resp.user.displayName}.`
-          : `Đã tạm khóa tài khoản ${resp.user.displayName}.`,
-      );
-    } catch (err) {
-      setAdminError(err instanceof ApiError ? err.message : 'Không thể cập nhật trạng thái tài khoản.');
-    } finally {
-      setAdminActionId(null);
-    }
-  };
-
-  const nowMs = Date.now();
-
-  return (
-    <div className="flex min-w-0 flex-col gap-5 px-4 py-5 md:px-7 md:py-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="font-display text-[22px] font-bold leading-tight text-[#3A3142]">
-            Cài đặt &amp; Riêng tư
-          </h1>
-          <p className="mt-1 text-[14px] text-[#6B6175]">
-            Quản lý danh mục cá nhân, kiểm tra kết nối máy chủ và phạm vi bảo mật Zero-Peek.
-          </p>
+  if (adminOpen && user.role === 'admin') {
+    return <SettingsSurface view="admin" panels={{ admin: <AdminSettings user={user} onBack={() => onAdminChange(false)} onNotify={onNotify} /> }} />;
+  }
+  return <SettingsSurface view="personal" panels={{
+    profile: (
+      <header className="settings-mast">
+        <h1>Cài đặt</h1>
+        <div className="settings-profile">
+          <span className="settings-avatar" aria-hidden="true">{getInitials(user.displayName)}</span>
+          <div><strong>{user.displayName}</strong><small>{user.email}</small></div>
         </div>
       </header>
+    ),
+    reminder: (
+      <form
+        onSubmit={(e) => void handleSaveReminder(e)}
+        className="bb-card settings-reminder"
+        noValidate
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-[14px] font-bold text-[#3A3142]">
+            <BellIcon size={15} className="shrink-0 text-[#B0574C]" />
+            <h2 className="font-display text-xl">Nhắc ghi sổ</h2>
+          </div>
+          <div
+            role="group"
+            aria-label="Bật tắt nhắc ghi hằng ngày"
+            className="inline-flex rounded-full border border-[#DDD2C3] bg-[#FFFFFF] p-0.5"
+          >
+            <button
+              type="button"
+              aria-pressed={reminderEnabled} onClick={() => setReminderEnabled(true)}
+              disabled={savingReminder}
+              className={`min-h-[44px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
+                reminderEnabled ? 'bg-[#F1D592] text-[#3A3142]' : 'text-[#6B6175]'
+              }`}
+            >
+              Bật
+            </button>
+            <button
+              type="button"
+              aria-pressed={!reminderEnabled} onClick={() => setReminderEnabled(false)}
+              disabled={savingReminder}
+              className={`min-h-[44px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
+                !reminderEnabled ? 'bg-[#F6E3DC] text-[#B0574C]' : 'text-[#6B6175]'
+              }`}
+            >
+              Tắt
+            </button>
+          </div>
+        </div>
 
-      {/* Row 1: Personal Categories + System Health & Account */}
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
-        {/* Personal Categories */}
-        <section className="bb-card flex min-w-0 flex-col gap-4 p-5">
-          <div>
-            <h2 className="font-display text-[17.5px] font-bold text-[#3A3142]">
-              Danh mục cá nhân
-            </h2>
-            <p className="mt-0.5 text-[13.5px] text-[#6B6175]">
-              Riêng từng tài khoản · Xóa danh mục sẽ giữ giao dịch ở mục Chưa phân loại.
-            </p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <ReminderTimeFields hour={hourText} minute={minuteText} onHour={setHourText} onMinute={setMinuteText} disabled={savingReminder || !reminderEnabled} />
+
+          <button
+            type="submit"
+            disabled={savingReminder}
+            className="bb-btn-primary min-h-[42px] px-4 py-2 text-[13.5px]"
+          >
+            <CheckIcon size={15} />
+            <span>{savingReminder ? 'Đang lưu...' : 'Lưu lịch nhắc'}</span>
+          </button>
+        </div>
+
+        <p className="text-[12.5px] text-[#6B6175]">
+          {nativeAndroid
+            ? 'Nhắc hằng ngày trên điện thoại, kể cả khi ngoại tuyến.'
+            : 'Giờ nhắc được lưu trên trình duyệt này. Ứng dụng Android có thể gửi thông báo hằng ngày.'}
+        </p>
+
+        {reminderError && (
+          <p
+            role="alert"
+            className="rounded-[10px] bg-[#F7E6EA] px-3 py-2 text-[13px] font-semibold text-[#A8475B]"
+          >
+            {reminderError}
+          </p>
+        )}
+      </form>
+    ),
+    categories: (
+      <SettingsGroup title="Danh mục cá nhân" value={categories.length + ' danh mục'} icon={<LedgerIcon />}>
+        <p className="text-sm text-muted">Khi xóa danh mục, giao dịch cũ chuyển về Chưa phân loại.</p>
+        {catError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-[14px] bg-[#F7E6EA] px-3.5 py-3 text-[13.5px] font-semibold text-[#A8475B]"
+          >
+            <AlertIcon size={17} className="mt-0.5 shrink-0" />
+            <span>{catError}</span>
+          </div>
+        )}
+
+        {/* Add Category Form */}
+        <form onSubmit={(e) => void handleAddCategory(e)} className="flex flex-col gap-3" noValidate>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              aria-label="Tên danh mục mới"
+              placeholder="Tên danh mục mới (vd: Cà phê, Điện nước...)"
+              className="bb-input min-w-[180px] flex-1"
+              value={catName}
+              onChange={(e) => setCatName(e.target.value)}
+              maxLength={60}
+              disabled={catBusy}
+              required
+            />
+            <select
+              aria-label="Loại danh mục"
+              value={catType}
+              onChange={(e) => setCatType(e.target.value as TransactionType)}
+              disabled={catBusy}
+              className="min-h-[44px] rounded-[12px] border border-[#DDD2C3] bg-[#FFFFFF] px-3 py-2 text-[14px] font-semibold text-[#3A3142]"
+            >
+              <option value="expense">Chi</option>
+              <option value="income">Thu</option>
+            </select>
           </div>
 
-          {catError && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-[14px] bg-[#F7E6EA] px-3.5 py-3 text-[13.5px] font-semibold text-[#A8475B]"
-            >
-              <AlertIcon size={17} className="mt-0.5 shrink-0" />
-              <span>{catError}</span>
-            </div>
-          )}
-
-          {/* Add Category Form */}
-          <form onSubmit={(e) => void handleAddCategory(e)} className="flex flex-col gap-3" noValidate>
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[13px] font-semibold text-[#4E4557]">Màu chấm:</span>
+              {COLOR_PRESETS.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  aria-label={`Chọn màu ${hex}`}
+                  onClick={() => setCatColor(hex)}
+                  className={`flex h-7 w-7 items-center justify-center rounded-full border transition cursor-pointer ${
+                    catColor.toUpperCase() === hex.toUpperCase()
+                      ? 'border-[#3A3142] ring-2 ring-[#B0574C]/40'
+                      : 'border-[#DDD2C3]'
+                  }`}
+                  style={{ backgroundColor: '#FFFFFF' }}
+                >
+                  <span
+                    className="inline-block h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: hex }}
+                  />
+                </button>
+              ))}
               <input
-                type="text"
-                aria-label="Tên danh mục mới"
-                placeholder="Tên danh mục mới (vd: Cà phê, Điện nước...)"
-                className="bb-input min-w-[180px] flex-1"
-                value={catName}
-                onChange={(e) => setCatName(e.target.value)}
-                maxLength={60}
-                disabled={catBusy}
-                required
+                type="color"
+                aria-label="Chọn màu tùy chỉnh"
+                value={catColor}
+                onChange={(e) => setCatColor(e.target.value)}
+                className="h-8 w-9 cursor-pointer rounded-[8px] border border-[#DDD2C3] bg-[#FFFFFF] p-0.5"
               />
-              <select
-                aria-label="Loại danh mục"
-                value={catType}
-                onChange={(e) => setCatType(e.target.value as TransactionType)}
-                disabled={catBusy}
-                className="min-h-[44px] rounded-[12px] border border-[#DDD2C3] bg-[#FFFFFF] px-3 py-2 text-[14px] font-semibold text-[#3A3142]"
-              >
-                <option value="expense">Chi</option>
-                <option value="income">Thu</option>
-              </select>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[13px] font-semibold text-[#4E4557]">Màu chấm:</span>
-                {COLOR_PRESETS.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    aria-label={`Chọn màu ${hex}`}
-                    onClick={() => setCatColor(hex)}
-                    className={`flex h-7 w-7 items-center justify-center rounded-full border transition cursor-pointer ${
-                      catColor.toUpperCase() === hex.toUpperCase()
-                        ? 'border-[#3A3142] ring-2 ring-[#B0574C]/40'
-                        : 'border-[#DDD2C3]'
-                    }`}
-                    style={{ backgroundColor: '#FFFFFF' }}
-                  >
-                    <span
-                      className="inline-block h-2.5 w-2.5 rounded-full"
-                      style={{ backgroundColor: hex }}
-                    />
-                  </button>
-                ))}
-                <input
-                  type="color"
-                  aria-label="Chọn màu tùy chỉnh"
-                  value={catColor}
-                  onChange={(e) => setCatColor(e.target.value)}
-                  className="h-8 w-9 cursor-pointer rounded-[8px] border border-[#DDD2C3] bg-[#FFFFFF] p-0.5"
-                />
-              </div>
+            <button
+              type="submit"
+              disabled={catBusy}
+              className="bb-btn-primary min-h-[40px] px-4 py-2 text-[13.5px]"
+            >
+              <PlusIcon size={15} />
+              <span>Thêm danh mục</span>
+            </button>
+          </div>
+        </form>
 
-              <button
-                type="submit"
-                disabled={catBusy}
-                className="bb-btn-primary min-h-[40px] px-4 py-2 text-[13.5px]"
-              >
-                <PlusIcon size={15} />
-                <span>Thêm danh mục</span>
-              </button>
+        {/* Category List */}
+        <div className="flex flex-col gap-2">
+          {categories.length === 0 ? (
+            <div className="rounded-[14px] bg-[#F5F0E8] px-4 py-6 text-center text-[14px] text-[#6B6175]">
+              Bạn chưa có danh mục nào.
             </div>
-          </form>
+          ) : (
+            categories.map((cat) => {
+              const isEditing = editingCatId === cat.id;
+              const isConfirmDelete = confirmDeleteCatId === cat.id;
 
-          {/* Category List */}
-          <div className="flex flex-col gap-2">
-            {categories.length === 0 ? (
-              <div className="rounded-[14px] bg-[#F5F0E8] px-4 py-6 text-center text-[14px] text-[#6B6175]">
-                Bạn chưa có danh mục nào.
-              </div>
-            ) : (
-              categories.map((cat) => {
-                const isEditing = editingCatId === cat.id;
-                const isConfirmDelete = confirmDeleteCatId === cat.id;
-
-                if (isEditing) {
-                  return (
-                    <div
-                      key={cat.id}
-                      className="flex flex-wrap items-center gap-2 rounded-[14px] border border-[#DDD2C3] bg-[#F5F0E8] p-3"
-                    >
-                      <input
-                        type="color"
-                        aria-label="Sửa màu danh mục"
-                        value={editCatColor}
-                        onChange={(e) => setEditCatColor(e.target.value)}
-                        className="h-9 w-10 shrink-0 cursor-pointer rounded-[8px] border border-[#DDD2C3] bg-[#FFFFFF] p-0.5"
-                      />
-                      <input
-                        type="text"
-                        aria-label="Sửa tên danh mục"
-                        value={editCatName}
-                        onChange={(e) => setEditCatName(e.target.value)}
-                        maxLength={60}
-                        className="bb-input min-w-[140px] flex-1 py-1.5"
-                        disabled={catBusy}
-                      />
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => void handleSaveCategory(cat.id)}
-                          disabled={catBusy}
-                          className="bb-btn-primary min-h-[36px] px-3.5 py-1.5 text-[13px]"
-                        >
-                          <CheckIcon size={14} />
-                          <span>Lưu</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingCatId(null)}
-                          disabled={catBusy}
-                          aria-label="Hủy sửa"
-                          className="bb-btn-secondary min-h-[36px] px-3 py-1.5 text-[13px]"
-                        >
-                          <CloseIcon size={14} />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                }
-
+              if (isEditing) {
                 return (
                   <div
                     key={cat.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#EAE2D6] bg-[#F5F0E8] px-3.5 py-2.5"
+                    className="flex flex-wrap items-center gap-2 rounded-[14px] border border-[#DDD2C3] bg-[#F5F0E8] p-3"
                   >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span
-                        className="inline-block h-2 w-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: cat.color || '#8C7AA3' }}
-                        aria-hidden="true"
-                      />
-                      <strong className="truncate text-[14.5px] font-bold text-[#3A3142]">
-                        {cat.name}
-                      </strong>
-                      <span
-                        className={`inline-flex shrink-0 rounded-full px-2 py-0.5 text-[12px] font-bold ${
-                          cat.type === 'income'
-                            ? 'bg-[#E2F0E8] text-[#2F7559]'
-                            : 'bg-[#FFFFFF] text-[#4E4557]'
-                        }`}
-                      >
-                        {cat.type === 'income' ? 'Thu' : 'Chi'}
-                      </span>
-                    </div>
-
+                    <input
+                      type="color"
+                      aria-label="Sửa màu danh mục"
+                      value={editCatColor}
+                      onChange={(e) => setEditCatColor(e.target.value)}
+                      className="h-9 w-10 shrink-0 cursor-pointer rounded-[8px] border border-[#DDD2C3] bg-[#FFFFFF] p-0.5"
+                    />
+                    <input
+                      type="text"
+                      aria-label="Sửa tên danh mục"
+                      value={editCatName}
+                      onChange={(e) => setEditCatName(e.target.value)}
+                      maxLength={60}
+                      className="bb-input min-w-[140px] flex-1 py-1.5"
+                      disabled={catBusy}
+                    />
                     <div className="flex items-center gap-1.5">
-                      {isConfirmDelete ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteCategory(cat)}
-                            disabled={catBusy}
-                            className="bb-btn-danger min-h-[34px] px-3 py-1 text-[12.5px]"
-                          >
-                            Xóa ngay
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteCatId(null)}
-                            disabled={catBusy}
-                            className="bb-btn-secondary min-h-[34px] px-3 py-1 text-[12.5px]"
-                          >
-                            Hủy
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => startEditCategory(cat)}
-                            disabled={catBusy}
-                            aria-label={`Sửa danh mục ${cat.name}`}
-                            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#EAE2D6] bg-[#FFFFFF] text-[#4E4557] hover:border-[#DDD2C3] hover:text-[#3A3142] cursor-pointer"
-                          >
-                            <EditIcon size={15} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteCategory(cat)}
-                            disabled={catBusy}
-                            aria-label={`Xóa danh mục ${cat.name}`}
-                            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#EAE2D6] bg-[#FFFFFF] text-[#A8475B] hover:bg-[#F7E6EA] cursor-pointer"
-                          >
-                            <TrashIcon size={15} />
-                          </button>
-                        </>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveCategory(cat.id)}
+                        disabled={catBusy}
+                        className="bb-btn-primary min-h-[36px] px-3.5 py-1.5 text-[13px]"
+                      >
+                        <CheckIcon size={14} />
+                        <span>Lưu</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingCatId(null)}
+                        disabled={catBusy}
+                        aria-label="Hủy sửa"
+                        className="bb-btn-secondary min-h-[36px] px-3 py-1.5 text-[13px]"
+                      >
+                        <CloseIcon size={14} />
+                      </button>
                     </div>
                   </div>
                 );
-              })
-            )}
-          </div>
-        </section>
+              }
 
-        {/* Right Column: Account + Health Status */}
-        <div className="flex min-w-0 flex-col gap-5">
-          {/* Account Card */}
-          <section className="bb-card flex flex-col gap-4 p-5">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h2 className="font-display text-[17.5px] font-bold text-[#3A3142]">
-                  Tài khoản hiện tại
-                </h2>
-                <p className="mt-0.5 text-[13.5px] text-[#6B6175]">
-                  Mọi truy vấn dữ liệu được khóa chặt theo mã tài khoản của bạn.
-                </p>
-              </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#F6E3DC] px-3 py-1 text-[12px] font-bold text-[#B0574C]">
-                <SettingsShieldIcon size={13} />
-                <span>{user.role === 'admin' ? 'Admin' : 'Thành viên'}</span>
-              </span>
-            </div>
+              return (
+                <div
+                  key={cat.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#EAE2D6] bg-[#F5F0E8] px-3.5 py-2.5"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span
+                      className="inline-block h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: cat.color || '#8C7AA3' }}
+                      aria-hidden="true"
+                    />
+                    <strong className="truncate text-[14.5px] font-bold text-[#3A3142]">
+                      {cat.name}
+                    </strong>
+                    <span
+                      className={`inline-flex shrink-0 rounded-full px-2 py-0.5 text-[12px] font-bold ${
+                        cat.type === 'income'
+                          ? 'bg-[#E2F0E8] text-[#2F7559]'
+                          : 'bg-[#FFFFFF] text-[#4E4557]'
+                      }`}
+                    >
+                      {cat.type === 'income' ? 'Thu' : 'Chi'}
+                    </span>
+                  </div>
 
-            <dl className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div className="rounded-[14px] border border-[#EAE2D6] bg-[#F5F0E8] px-3.5 py-2.5">
-                <dt className="text-[12.5px] font-semibold text-[#6B6175]">Tên hiển thị</dt>
-                <dd className="mt-0.5 text-[14.5px] font-bold text-[#3A3142]">{user.displayName}</dd>
-              </div>
-              <div className="rounded-[14px] border border-[#EAE2D6] bg-[#F5F0E8] px-3.5 py-2.5">
-                <dt className="text-[12.5px] font-semibold text-[#6B6175]">Email đăng nhập</dt>
-                <dd className="mt-0.5 truncate text-[14.5px] font-bold text-[#3A3142]">{user.email}</dd>
-              </div>
-            </dl>
+                  <div className="flex items-center gap-1.5">
+                    {isConfirmDelete ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteCategory(cat)}
+                          disabled={catBusy}
+                          className="bb-btn-danger min-h-[34px] px-3 py-1 text-[12.5px]"
+                        >
+                          Xóa ngay
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteCatId(null)}
+                          disabled={catBusy}
+                          className="bb-btn-secondary min-h-[34px] px-3 py-1 text-[12.5px]"
+                        >
+                          Hủy
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => startEditCategory(cat)}
+                          disabled={catBusy}
+                          aria-label={`Sửa danh mục ${cat.name}`}
+                          className="flex h-9 w-9 items-center justify-center rounded-full border border-[#EAE2D6] bg-[#FFFFFF] text-[#4E4557] hover:border-[#DDD2C3] hover:text-[#3A3142] cursor-pointer"
+                        >
+                          <EditIcon size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteCategory(cat)}
+                          disabled={catBusy}
+                          aria-label={`Xóa danh mục ${cat.name}`}
+                          className="flex h-9 w-9 items-center justify-center rounded-full border border-[#EAE2D6] bg-[#FFFFFF] text-[#A8475B] hover:bg-[#F7E6EA] cursor-pointer"
+                        >
+                          <TrashIcon size={15} />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
 
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={onLogout}
-                className="bb-btn-secondary min-h-[42px] px-4 py-2 text-[14px]"
-              >
-                <LogOutIcon size={15} />
-                <span>Đăng xuất khỏi thiết bị này</span>
-              </button>
-            </div>
-          </section>
-
-          {/* System Health Card */}
-          <section className="bb-card flex flex-col gap-4 p-5">
+      </SettingsGroup>
+    ),
+    connection: (
+      <SettingsGroup title="Kết nối máy chủ" value={health?.dbConnected ? 'Đã kết nối' : 'Kiểm tra kết nối'} icon={<ServerIcon />}>
+        <section className="bb-card flex flex-col gap-4 p-5">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h2 className="font-display text-[17.5px] font-bold text-[#3A3142]">
@@ -802,33 +731,6 @@ export function SettingsPage({
               </div>
             </dl>
           </section>
-
-          {/* Mobile App & Offline Daily Reminder Card */}
-          <section
-            aria-label="Ứng dụng di động và Nhắc ghi hằng ngày"
-            className="bb-card flex flex-col gap-4 p-5"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h2 className="font-display text-[17.5px] font-bold text-[#3A3142]">
-                  Ứng dụng di động &amp; Nhắc ghi hằng ngày
-                </h2>
-                <p className="mt-0.5 text-[13.5px] text-[#6B6175]">
-                  Đặt lịch nhắc ghi sổ cục bộ ngoại tuyến.
-                </p>
-              </div>
-              <span
-                className={`inline-flex items-center rounded-full px-3 py-1 text-[12px] font-bold ${
-                  nativeAndroid
-                    ? 'bg-[#E2F0E8] text-[#2F7559]'
-                    : 'bg-[#F5F0E8] text-[#4E4557]'
-                }`}
-              >
-                {nativeAndroid ? 'Android APK' : 'Trình duyệt Web'}
-              </span>
-            </div>
-
-            {/* API Endpoint Block */}
             {canConfigureServer() && (
               <div className="flex flex-col gap-2.5 rounded-[16px] border border-[#EAE2D6] bg-[#F5F0E8]/70 p-3.5">
                 <div className="flex items-center gap-2 text-[14px] font-bold text-[#3A3142]">
@@ -896,88 +798,12 @@ export function SettingsPage({
               </div>
             )}
 
-            {/* Offline Daily Reminder Block */}
-            <form
-              onSubmit={(e) => void handleSaveReminder(e)}
-              className="flex flex-col gap-3 rounded-[16px] border border-[#EAE2D6] bg-[#F5F0E8]/70 p-3.5"
-              noValidate
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-[14px] font-bold text-[#3A3142]">
-                  <BellIcon size={15} className="shrink-0 text-[#B0574C]" />
-                  <span>Nhắc ghi sổ hằng ngày (ngoại tuyến)</span>
-                </div>
-                <div
-                  role="group"
-                  aria-label="Bật tắt nhắc ghi hằng ngày"
-                  className="inline-flex rounded-full border border-[#DDD2C3] bg-[#FFFFFF] p-0.5"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setReminderEnabled(true)}
-                    disabled={savingReminder}
-                    className={`min-h-[32px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
-                      reminderEnabled ? 'bg-[#F1D592] text-[#3A3142]' : 'text-[#6B6175]'
-                    }`}
-                  >
-                    Bật
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReminderEnabled(false)}
-                    disabled={savingReminder}
-                    className={`min-h-[32px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
-                      !reminderEnabled ? 'bg-[#F6E3DC] text-[#B0574C]' : 'text-[#6B6175]'
-                    }`}
-                  >
-                    Tắt
-                  </button>
-                </div>
-              </div>
 
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[12.5px] font-semibold text-[#4E4557]">
-                    Giờ nhắc mỗi ngày
-                  </span>
-                  <input
-                    type="time"
-                    value={reminderTime}
-                    onChange={(e) => setReminderTime(e.target.value)}
-                    disabled={savingReminder || !reminderEnabled}
-                    className="bb-input bb-num w-[140px] py-2 font-semibold"
-                  />
-                </label>
-
-                <button
-                  type="submit"
-                  disabled={savingReminder}
-                  className="bb-btn-primary min-h-[42px] px-4 py-2 text-[13.5px]"
-                >
-                  <CheckIcon size={15} />
-                  <span>{savingReminder ? 'Đang lưu...' : 'Lưu lịch nhắc'}</span>
-                </button>
-              </div>
-
-              <p className="text-[12.5px] text-[#6B6175]">
-                {nativeAndroid
-                  ? 'Thông báo lặp lại hằng ngày ngay trên máy Android, không cần Internet hay Firebase.'
-                  : 'Cài đặt được lưu trên trình duyệt; thông báo đẩy cục bộ hoạt động khi mở trên ứng dụng BillBox Android.'}
-              </p>
-
-              {reminderError && (
-                <p
-                  role="alert"
-                  className="rounded-[10px] bg-[#F7E6EA] px-3 py-2 text-[13px] font-semibold text-[#A8475B]"
-                >
-                  {reminderError}
-                </p>
-              )}
-            </form>
-          </section>
-
-          {/* In-App & APK Auto-Update Card */}
-          <section
+      </SettingsGroup>
+    ),
+    updates: (
+      <SettingsGroup title="Cập nhật ứng dụng" value={updateResult?.installed ? 'Phiên bản ' + updateResult.installed.versionName : 'BillBox Android'} icon={<DownloadIcon />}>
+        <section
             aria-label="Cập nhật ứng dụng"
             className="bb-card flex min-w-0 flex-col gap-3.5 p-5"
           >
@@ -1121,230 +947,15 @@ export function SettingsPage({
               </p>
             )}
           </section>
-        </div>
-      </div>
-
-      {/* Row 2: Admin Zero-Peek Management (ONLY when user.role === 'admin') */}
-      {isAdmin && (
-        <section
-          aria-label="Quản trị Zero-Peek"
-          className="bb-card flex min-w-0 flex-col gap-4 p-5 sm:p-6"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="max-w-[700px]">
-              <h2 className="font-display text-[18px] font-bold text-[#3A3142]">
-                Quản trị Zero-Peek (Lời mời 48h &amp; Tài khoản)
-              </h2>
-              <p className="mt-1 text-[13.5px] text-[#6B6175]">
-                Ranh giới bảo mật bắt buộc: Quản trị viên chỉ có quyền gửi/thu hồi lời mời email và
-                bật/tắt tài khoản — <strong>không thể xem</strong> giao dịch, số dư, danh mục hay ảnh
-                hóa đơn của bất kỳ thành viên nào khác.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F6E3DC] px-3 py-1 text-[12px] font-bold text-[#B0574C]">
-                <SettingsShieldIcon size={13} />
-                <span>Zero-Peek Enforced</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => void loadAdminData()}
-                disabled={adminLoading}
-                className="bb-btn-secondary min-h-[36px] px-3 py-1.5 text-[13px]"
-              >
-                <RefreshIcon size={14} />
-                <span>Làm mới</span>
-              </button>
-            </div>
-          </div>
-
-          {adminError && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-[14px] bg-[#F7E6EA] px-3.5 py-3 text-[13.5px] font-semibold text-[#A8475B]"
-            >
-              <AlertIcon size={17} className="mt-0.5 shrink-0" />
-              <span>{adminError}</span>
-            </div>
-          )}
-
-          {/* Create Invite Form */}
-          <form
-            onSubmit={(e) => void handleCreateInvite(e)}
-            className="flex flex-col gap-2.5 sm:flex-row"
-            noValidate
-          >
-            <input
-              type="email"
-              aria-label="Email người được mời"
-              placeholder="Nhập email thành viên mới để gửi liên kết lời mời 48 giờ..."
-              className="bb-input flex-1"
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              disabled={sendingInvite}
-              required
-            />
-            <button
-              type="submit"
-              disabled={sendingInvite}
-              className="bb-btn-primary min-h-[44px] shrink-0 px-5 py-2 text-[14px]"
-            >
-              <PlusIcon size={15} />
-              <span>{sendingInvite ? 'Đang gửi...' : 'Gửi lời mời 48h'}</span>
-            </button>
-          </form>
-
-          {/* Invites + Users 2-Column Grid */}
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            {/* Invites */}
-            <div className="flex min-w-0 flex-col gap-2.5">
-              <h3 className="text-[14px] font-bold text-[#4E4557]">
-                Lời mời đã phát hành ({invites.length})
-              </h3>
-              {adminLoading && invites.length === 0 ? (
-                <div className="rounded-[14px] bg-[#F5F0E8] px-4 py-5 text-[13.5px] text-[#6B6175]">
-                  Đang tải danh sách lời mời...
-                </div>
-              ) : invites.length === 0 ? (
-                <div className="rounded-[14px] bg-[#F5F0E8] px-4 py-5 text-[13.5px] text-[#6B6175]">
-                  Chưa có lời mời nào được phát hành.
-                </div>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  {invites.map((inv) => {
-                    const isAccepted = Boolean(inv.acceptedAt);
-                    const isExpired = !isAccepted && new Date(inv.expiresAt).getTime() <= nowMs;
-                    return (
-                      <div
-                        key={inv.id}
-                        className="flex flex-wrap items-center justify-between gap-2.5 rounded-[14px] border border-[#EAE2D6] bg-[#F5F0E8] px-3.5 py-3"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <strong className="block truncate text-[14px] font-bold text-[#3A3142]">
-                            {inv.email}
-                          </strong>
-                          <span className="bb-num block text-[12.5px] text-[#6B6175]">
-                            {isAccepted
-                              ? `Kích hoạt lúc ${formatDateTimeVi(inv.acceptedAt!)}`
-                              : `Hết hạn: ${formatDateTimeVi(inv.expiresAt)}`}
-                          </span>
-                        </div>
-
-                        {isAccepted ? (
-                          <span className="inline-flex rounded-full bg-[#E2F0E8] px-2.5 py-0.5 text-[12px] font-bold text-[#2F7559]">
-                            Đã nhận
-                          </span>
-                        ) : isExpired ? (
-                          <div className="flex items-center gap-2">
-                            <span className="inline-flex rounded-full bg-[#F7E6EA] px-2.5 py-0.5 text-[12px] font-bold text-[#A8475B]">
-                              Hết hạn
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => void handleRevokeInvite(inv)}
-                              disabled={adminActionId === inv.id}
-                              className="bb-btn-ghost min-h-[34px] px-2.5 py-1 text-[12.5px]"
-                            >
-                              Xóa
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-2">
-                            <span className="inline-flex rounded-full bg-[#F5EAD4] px-2.5 py-0.5 text-[12px] font-bold text-[#86592A]">
-                              Chờ kích hoạt
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => void handleRevokeInvite(inv)}
-                              disabled={adminActionId === inv.id}
-                              className="bb-btn-danger min-h-[34px] px-3 py-1 text-[12.5px]"
-                            >
-                              {adminActionId === inv.id ? 'Đang xử lý...' : 'Thu hồi'}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Users */}
-            <div className="flex min-w-0 flex-col gap-2.5">
-              <h3 className="text-[14px] font-bold text-[#4E4557]">
-                Tài khoản thành viên ({users.length})
-              </h3>
-              {adminLoading && users.length === 0 ? (
-                <div className="rounded-[14px] bg-[#F5F0E8] px-4 py-5 text-[13.5px] text-[#6B6175]">
-                  Đang tải danh sách tài khoản...
-                </div>
-              ) : users.length === 0 ? (
-                <div className="rounded-[14px] bg-[#F5F0E8] px-4 py-5 text-[13.5px] text-[#6B6175]">
-                  Chưa có tài khoản nào.
-                </div>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  {users.map((member) => {
-                    const isSelf = member.id === user.id;
-                    const isActive = member.status === 'active';
-                    return (
-                      <div
-                        key={member.id}
-                        className="flex flex-wrap items-center justify-between gap-2.5 rounded-[14px] border border-[#EAE2D6] bg-[#F5F0E8] px-3.5 py-3"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <strong className="truncate text-[14px] font-bold text-[#3A3142]">
-                              {member.displayName}
-                            </strong>
-                            <span className="inline-flex rounded-full border border-[#DDD2C3] bg-[#FFFFFF] px-2 py-0.5 text-[12px] font-bold text-[#4E4557]">
-                              {member.role}
-                            </span>
-                            <span
-                              className={`inline-flex rounded-full px-2 py-0.5 text-[12px] font-bold ${
-                                isActive
-                                  ? 'bg-[#E2F0E8] text-[#2F7559]'
-                                  : 'bg-[#F7E6EA] text-[#A8475B]'
-                              }`}
-                            >
-                              {isActive ? 'Hoạt động' : 'Đã khóa'}
-                            </span>
-                          </div>
-                          <span className="block truncate text-[12.5px] text-[#6B6175]">
-                            {member.email}
-                          </span>
-                        </div>
-
-                        {isSelf ? (
-                          <span className="text-[12.5px] font-semibold text-[#6B6175]">
-                            Tài khoản của bạn
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => void handleToggleUserStatus(member)}
-                            disabled={adminActionId === member.id}
-                            className={`min-h-[36px] px-3.5 py-1.5 text-[13px] ${
-                              isActive ? 'bb-btn-secondary' : 'bb-btn-primary'
-                            }`}
-                          >
-                            {adminActionId === member.id
-                              ? 'Đang lưu...'
-                              : isActive
-                                ? 'Tạm khóa'
-                                : 'Mở lại'}
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
-      )}
-    </div>
-  );
+      </SettingsGroup>
+    ),
+    administration: user.role === 'admin' && (
+      <button ref={focusAdminTrigger} type="button" className="settings-admin-link" onClick={() => { restoreAdminFocus.current = true; onAdminChange(true); }}>
+        <span className="settings-symbol"><SettingsShieldIcon /></span>
+        <span className="settings-group-label"><strong>Quản trị</strong><small>Lời mời và tài khoản thành viên</small></span>
+        <ChevronRightIcon size={17} />
+      </button>
+    ),
+    logout: <button type="button" onClick={onLogout} className="settings-logout"><LogOutIcon size={16} />Đăng xuất khỏi thiết bị này</button>,
+  }} />;
 }
