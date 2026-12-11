@@ -117,6 +117,14 @@ func TestNineRouterProviderHTTPAndSecretMasking(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
 		gotPath = r.URL.Path
+		var request struct {
+			Stream *bool
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Stream == nil || *request.Stream {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: [DONE]\n\n"))
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
 			"choices": [{
