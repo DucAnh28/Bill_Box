@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/DucAnh28/Bill_Box/backend/internal/domain"
 	"github.com/google/uuid"
@@ -57,7 +58,9 @@ func DetectReceiptMimeType(data []byte) (mimeType string, ext string, err error)
 	return "", "", fmt.Errorf("%w: only WebP, PNG, and JPEG receipt images are allowed", domain.ErrUnsupportedMediaType)
 }
 
-// BuildRelPath constructs a strictly canonical relative path: "<userID>/<attachmentID><ext>".
+const uploadStampLayout = "2006-01-02_15-04-05"
+
+// BuildRelPath groups receipts by year and prefixes each filename with Vietnam upload time.
 func BuildRelPath(userID domain.UserID, attachmentID uuid.UUID, ext string) (string, error) {
 	if userID == uuid.Nil || attachmentID == uuid.Nil {
 		return "", fmt.Errorf("%w: userID and attachmentID must be non-nil UUIDs", domain.ErrInvalidInput)
@@ -67,11 +70,11 @@ func BuildRelPath(userID domain.UserID, attachmentID uuid.UUID, ext string) (str
 	default:
 		return "", fmt.Errorf("%w: unsupported file extension %q", domain.ErrUnsupportedMediaType, ext)
 	}
-	return fmt.Sprintf("%s/%s%s", userID.String(), attachmentID.String(), ext), nil
+	uploaded := time.Now().In(time.FixedZone("UTC+7", 7*3600))
+	return path.Join(userID.String(), uploaded.Format("2006"), uploaded.Format(uploadStampLayout)+"_"+attachmentID.String()+ext), nil
 }
 
-// ValidateRelPath enforces that relPath strictly matches "<userID>/<attachmentID>.<ext>"
-// without traversal, backslashes, absolute prefixes, or unexpected extensions.
+// ValidateRelPath accepts canonical dated paths and legacy undated paths.
 func ValidateRelPath(relPath string) (string, error) {
 	if relPath == "" {
 		return "", fmt.Errorf("%w: empty attachment path", domain.ErrInvalidInput)
@@ -89,8 +92,25 @@ func ValidateRelPath(relPath string) (string, error) {
 	}
 
 	parts := strings.Split(cleaned, "/")
-	if len(parts) != 2 {
-		return "", fmt.Errorf("%w: attachment path must be <userID>/<attachmentID>.<ext>", domain.ErrInvalidInput)
+	filename := parts[len(parts)-1]
+	switch len(parts) {
+	case 2: // Legacy attachments.
+	case 3:
+		if len(filename) <= len(uploadStampLayout) || filename[len(uploadStampLayout)] != '_' {
+			return "", fmt.Errorf("%w: missing upload timestamp", domain.ErrInvalidInput)
+		}
+		stamp := filename[:len(uploadStampLayout)]
+		uploaded, err := time.Parse(uploadStampLayout, stamp)
+		if err != nil || uploaded.Format(uploadStampLayout) != stamp || uploaded.Format("2006") != parts[1] {
+			return "", fmt.Errorf("%w: invalid upload timestamp or year", domain.ErrInvalidInput)
+		}
+		filename = filename[len(uploadStampLayout)+1:]
+	case 5: // Legacy date directories.
+		if _, err := time.Parse("2006/01/02", strings.Join(parts[1:4], "/")); err != nil {
+			return "", fmt.Errorf("%w: invalid attachment date", domain.ErrInvalidInput)
+		}
+	default:
+		return "", fmt.Errorf("%w: invalid attachment path layout", domain.ErrInvalidInput)
 	}
 
 	userUUID, err := uuid.Parse(parts[0])
@@ -98,14 +118,14 @@ func ValidateRelPath(relPath string) (string, error) {
 		return "", fmt.Errorf("%w: invalid user segment in attachment path", domain.ErrInvalidInput)
 	}
 
-	ext := path.Ext(parts[1])
+	ext := path.Ext(filename)
 	switch ext {
 	case ".webp", ".png", ".jpg":
 	default:
 		return "", fmt.Errorf("%w: invalid extension in attachment path", domain.ErrInvalidInput)
 	}
 
-	fileBase := strings.TrimSuffix(parts[1], ext)
+	fileBase := strings.TrimSuffix(filename, ext)
 	attUUID, err := uuid.Parse(fileBase)
 	if err != nil || attUUID == uuid.Nil || attUUID.String() != fileBase {
 		return "", fmt.Errorf("%w: invalid attachment segment in attachment path", domain.ErrInvalidInput)
@@ -145,8 +165,7 @@ func (s *LocalFileStore) ResolvePath(relPath string) (string, error) {
 		return "", fmt.Errorf("resolve upload base dir: %w", err)
 	}
 
-	parts := strings.Split(safeRel, "/")
-	fullPath := filepath.Join(absBase, parts[0], parts[1])
+	fullPath := filepath.Join(absBase, filepath.FromSlash(safeRel))
 	absTarget, err := filepath.Abs(fullPath)
 	if err != nil {
 		return "", fmt.Errorf("resolve attachment path: %w", err)
@@ -161,7 +180,7 @@ func (s *LocalFileStore) ResolvePath(relPath string) (string, error) {
 }
 
 // Save validates image size & magic bytes, computes SHA-256, and writes the file atomically
-// to "<baseDir>/<userID>/<attachmentID><ext>".
+// to the tenant's dated upload directory.
 func (s *LocalFileStore) Save(userID domain.UserID, attachmentID uuid.UUID, data []byte) (StoredFile, error) {
 	mimeType, ext, err := DetectReceiptMimeType(data)
 	if err != nil {

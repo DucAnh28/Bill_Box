@@ -4,6 +4,7 @@ import {
   clearStoredToken,
   getHealth,
   getMe,
+  isNativeAndroid,
   getStoredToken,
   listCategories,
   setStoredToken,
@@ -12,8 +13,6 @@ import {
 import {
   captureReceiptWithCamera,
   checkForAppUpdate,
-  initMobileApiBaseUrl,
-  isNativeAndroid,
   registerShareIntentListener,
   type AppUpdateCheckResult,
 } from './lib/mobile';
@@ -64,10 +63,7 @@ function parseInviteRoute(): InviteRouteInfo {
 }
 
 export default function App() {
-  const [nativeAndroid] = useState<boolean>(() => {
-    initMobileApiBaseUrl();
-    return isNativeAndroid();
-  });
+  const nativeAndroid = isNativeAndroid();
   const [inviteRoute] = useState<InviteRouteInfo>(() => parseInviteRoute());
   const [booting, setBooting] = useState<boolean>(() => !inviteRoute.isInviteRoute && Boolean(getStoredToken()));
   const [user, setUser] = useState<User | null>(null);

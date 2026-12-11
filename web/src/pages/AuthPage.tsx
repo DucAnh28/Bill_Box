@@ -3,16 +3,14 @@ import type { AuthResponse, HealthResponse } from '../types/api';
 import {
   acceptInvite,
   ApiError,
+  canConfigureServer,
+  DEFAULT_NATIVE_API_BASE_URL,
+  USB_DEBUG_API_BASE_URL,
   getApiBaseUrl,
   getHealth,
   login,
   setApiBaseUrl,
 } from '../lib/api';
-import {
-  DEFAULT_NATIVE_API_BASE_URL,
-  isNativeAndroid,
-  USB_DEBUG_API_BASE_URL,
-} from '../lib/mobile';
 import { PiggyBi } from '../components/PiggyBi';
 import { AlertIcon, CheckIcon, LockIcon, RefreshIcon, ServerIcon } from '../components/Icons';
 
@@ -36,10 +34,8 @@ export function AuthPage({
   onAuthenticated,
 }: AuthPageProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
-  const nativeAndroid = isNativeAndroid();
 
-  // Server URL config state (auto-open on native Android, collapsible on Web)
-  const [serverOpen, setServerOpen] = useState<boolean>(() => nativeAndroid);
+  const [serverOpen, setServerOpen] = useState(true);
   const [serverUrlInput, setServerUrlInput] = useState<string>(() => getApiBaseUrl());
   const [checkingServer, setCheckingServer] = useState<boolean>(false);
   const [serverStatus, setServerStatus] = useState<{
@@ -367,105 +363,93 @@ export function AuthPage({
             )}
           </div>
           {/* Server Base URL Configuration */}
-          <div className="mt-4 border-t border-[#EAE2D6] pt-4">
-            <button
-              type="button"
-              onClick={() => setServerOpen((prev) => !prev)}
-              aria-expanded={serverOpen}
-              className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-[12px] bg-[#F5F0E8] px-3.5 py-2 text-left text-[13.5px] font-bold text-[#4E4557] transition hover:bg-[#F3EDE4] cursor-pointer"
-            >
-              <span className="inline-flex min-w-0 items-center gap-2">
-                <ServerIcon size={15} className="shrink-0 text-[#B0574C]" />
-                <span className="truncate">Cấu hình địa chỉ máy chủ</span>
-              </span>
-              <span className="shrink-0 text-[12px] font-semibold text-[#6B6175]">
-                {serverOpen ? 'Thu gọn' : 'Mở'}
-              </span>
-            </button>
+          {canConfigureServer() && (
+            <div className="mt-4 border-t border-[#EAE2D6] pt-4">
+              <button
+                type="button"
+                onClick={() => setServerOpen((prev) => !prev)}
+                aria-expanded={serverOpen}
+                className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-[12px] bg-[#F5F0E8] px-3.5 py-2 text-left text-[13.5px] font-bold text-[#4E4557] transition hover:bg-[#F3EDE4] cursor-pointer"
+              >
+                <span className="inline-flex min-w-0 items-center gap-2">
+                  <ServerIcon size={15} className="shrink-0 text-[#B0574C]" />
+                  <span className="truncate">Cấu hình địa chỉ máy chủ</span>
+                </span>
+                <span className="shrink-0 text-[12px] font-semibold text-[#6B6175]">
+                  {serverOpen ? 'Thu gọn' : 'Mở'}
+                </span>
+              </button>
 
-            {serverOpen && (
-              <div className="mt-3 flex flex-col gap-2.5 rounded-[14px] border border-[#EAE2D6] bg-[#FAF7F2]/75 p-3.5">
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    disabled={checkingServer}
-                    onClick={() => void applyServerBaseUrl(DEFAULT_NATIVE_API_BASE_URL)}
-                    className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
-                      serverUrlInput === DEFAULT_NATIVE_API_BASE_URL
-                        ? 'bg-[#B0574C] text-[#FFFFFF]'
-                        : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F5F0E8]'
-                    }`}
-                  >
-                    HomeServer (HTTPS)
-                  </button>
-                  <button
-                    type="button"
-                    disabled={checkingServer}
-                    onClick={() => void applyServerBaseUrl(USB_DEBUG_API_BASE_URL)}
-                    className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
-                      serverUrlInput === USB_DEBUG_API_BASE_URL
-                        ? 'bg-[#B0574C] text-[#FFFFFF]'
-                        : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F5F0E8]'
-                    }`}
-                  >
-                    USB Debug (127.0.0.1:8095)
-                  </button>
-                  {!nativeAndroid && (
+              {serverOpen && (
+                <div className="mt-3 flex flex-col gap-2.5 rounded-[14px] border border-[#EAE2D6] bg-[#FAF7F2]/75 p-3.5">
+                  <div className="flex flex-wrap gap-1.5">
                     <button
                       type="button"
                       disabled={checkingServer}
-                      onClick={() => void applyServerBaseUrl('')}
+                      onClick={() => void applyServerBaseUrl(DEFAULT_NATIVE_API_BASE_URL)}
                       className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
-                        serverUrlInput === ''
+                        serverUrlInput === DEFAULT_NATIVE_API_BASE_URL
                           ? 'bg-[#B0574C] text-[#FFFFFF]'
                           : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F5F0E8]'
                       }`}
                     >
-                      Cùng tên miền
+                      HomeServer (HTTPS)
                     </button>
+                    <button
+                      type="button"
+                      disabled={checkingServer}
+                      onClick={() => void applyServerBaseUrl(USB_DEBUG_API_BASE_URL)}
+                      className={`min-h-[34px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
+                        serverUrlInput === USB_DEBUG_API_BASE_URL
+                          ? 'bg-[#B0574C] text-[#FFFFFF]'
+                          : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F5F0E8]'
+                      }`}
+                    >
+                      USB Debug (127.0.0.1:8095)
+                    </button>
+                  </div>
+
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[12.5px] font-semibold text-[#4E4557]">
+                      URL máy chủ tùy chỉnh
+                    </span>
+                    <input
+                      type="url"
+                      inputMode="url"
+                      placeholder={DEFAULT_NATIVE_API_BASE_URL}
+                      value={serverUrlInput}
+                      onChange={(e) => setServerUrlInput(e.target.value)}
+                      disabled={checkingServer}
+                      className="bb-input py-2 text-[14px]"
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    disabled={checkingServer}
+                    onClick={() => void applyServerBaseUrl(serverUrlInput)}
+                    className="bb-btn-secondary min-h-[40px] w-full px-4 py-2 text-[13.5px]"
+                  >
+                    <RefreshIcon size={14} />
+                    <span>{checkingServer ? 'Đang kiểm tra kết nối...' : 'Lưu & kiểm tra kết nối'}</span>
+                  </button>
+
+                  {serverStatus && (
+                    <p
+                      role="status"
+                      className={`rounded-[10px] px-3 py-2 text-[12.5px] font-semibold ${
+                        serverStatus.kind === 'ok'
+                          ? 'bg-[#E2F0E8] text-[#2F7559]'
+                          : 'bg-[#F7E6EA] text-[#A8475B]'
+                      }`}
+                    >
+                      {serverStatus.text}
+                    </p>
                   )}
                 </div>
-
-                <label className="flex flex-col gap-1">
-                  <span className="text-[12.5px] font-semibold text-[#4E4557]">
-                    URL máy chủ tùy chỉnh
-                  </span>
-                  <input
-                    type="url"
-                    inputMode="url"
-                    placeholder={DEFAULT_NATIVE_API_BASE_URL}
-                    value={serverUrlInput}
-                    onChange={(e) => setServerUrlInput(e.target.value)}
-                    disabled={checkingServer}
-                    className="bb-input py-2 text-[14px]"
-                  />
-                </label>
-
-                <button
-                  type="button"
-                  disabled={checkingServer}
-                  onClick={() => void applyServerBaseUrl(serverUrlInput)}
-                  className="bb-btn-secondary min-h-[40px] w-full px-4 py-2 text-[13.5px]"
-                >
-                  <RefreshIcon size={14} />
-                  <span>{checkingServer ? 'Đang kiểm tra kết nối...' : 'Lưu & kiểm tra kết nối'}</span>
-                </button>
-
-                {serverStatus && (
-                  <p
-                    role="status"
-                    className={`rounded-[10px] px-3 py-2 text-[12.5px] font-semibold ${
-                      serverStatus.kind === 'ok'
-                        ? 'bg-[#E2F0E8] text-[#2F7559]'
-                        : 'bg-[#F7E6EA] text-[#A8475B]'
-                    }`}
-                  >
-                    {serverStatus.text}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
         </section>
 
         {/* Subtle Server Status */}
