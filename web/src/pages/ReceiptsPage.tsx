@@ -382,29 +382,11 @@ export function ReceiptsPage({
     }
   }
 
-  const visibleJobs = useMemo(() => {
-    const result: ReceiptJob[] = [];
-    const seen = new Set<string>();
-    for (const job of jobs) {
-      if (job.status !== 'succeeded' || result.length < 5) {
-        if (!seen.has(job.id)) {
-          seen.add(job.id);
-          result.push(job);
-        }
-      }
-    }
-    return result;
-  }, [jobs]);
-
-  const activeJobsCount = useMemo(
-    () => jobs.filter((j) => j.status === 'pending' || j.status === 'processing').length,
-    [jobs],
-  );
-
-  const failedJobsCount = useMemo(
-    () => jobs.filter((j) => j.status === 'failed').length,
-    [jobs],
-  );
+  const visibleJobs = jobs.slice(0, 5);
+  const activeJobsCount = visibleJobs.filter(
+    (job) => job.status === 'pending' || job.status === 'processing',
+  ).length;
+  const failedJobsCount = visibleJobs.filter((job) => job.status === 'failed').length;
 
   const activeDraft = useMemo(
     () => drafts.find((t) => t.id === selectedId) ?? drafts[0] ?? null,
