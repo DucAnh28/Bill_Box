@@ -201,7 +201,7 @@ func (w *Worker) ProcessNext(ctx context.Context) (bool, error) {
 		CounterpartyBank:       bank,
 		CounterpartyAccount:    account,
 		SuggestionSource:       suggestionSource,
-		Note:                   finalized.Note,
+		Note:                   "", // Only the user fills in the note during review.
 		OccurredAt:             occurredAtUTC,
 		AttachmentID:           claimed.Attachment.ID,
 	}

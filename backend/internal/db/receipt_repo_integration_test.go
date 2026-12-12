@@ -567,21 +567,33 @@ func TestCounterpartyMemoryEndToEndPostgreSQL(t *testing.T) {
 		month2Draft.SuggestionSource != domain.SuggestionSourceAccountMemory {
 		t.Fatalf("Month 2 draft did not inherit Option B memory cleanly: %+v", month2Draft)
 	}
+	if month2Draft.Note != "" {
+		t.Fatalf("unexpected note on new transfer draft: %q", month2Draft.Note)
+	}
 
 	// User edits Month 2 draft on confirmation -> most recent edit MUST win for future months.
 	confirmed := domain.TransactionStatusConfirmed
 	newName := "Tiền cọc đồ nội thất"
-	if _, err := ledgerSvc.UpdateTransaction(ctx, userA.ID, month2Draft.ID, ledger.UpdateTransactionInput{
+	note := "Cọc lần 1"
+	month2Tx, err := ledgerSvc.UpdateTransaction(ctx, userA.ID, month2Draft.ID, ledger.UpdateTransactionInput{
 		Status:                 &confirmed,
 		CategoryIDSet:          true,
 		CategoryID:             &cat2.ID,
 		MerchantOrCounterparty: &newName,
-	}); err != nil {
+		Note:                   &note,
+	})
+	if err != nil {
 		t.Fatalf("confirm + edit Month 2 failed: %v", err)
+	}
+	if month2Tx.Note != note {
+		t.Fatalf("expected manual note %q, got %q", note, month2Tx.Note)
 	}
 
 	// Month 3 draft_ai inherits latest edit (cat2 + "Tiền cọc đồ nội thất").
 	month3Draft := processUpload(userA.ID)
+	if month3Draft.Note != "" {
+		t.Fatalf("unexpected note on subsequent transfer draft: %q", month3Draft.Note)
+	}
 	if month3Draft.CategoryID == nil || *month3Draft.CategoryID != cat2.ID ||
 		month3Draft.MerchantOrCounterparty != "Tiền cọc đồ nội thất" ||
 		month3Draft.SuggestionSource != domain.SuggestionSourceAccountMemory {

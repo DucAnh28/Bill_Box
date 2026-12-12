@@ -297,6 +297,7 @@ func buildExtractionSystemPrompt(categories []domain.Category) string {
 	b.WriteString("- counterparty_bank: short recipient bank/wallet code if visible on transfer screenshot (e.g. \"TCB\", \"VCB\", \"MB\", \"BIDV\", \"VPBANK\", \"TPBANK\", \"ACB\", \"MOMO\"), or \"\" if not applicable/not visible.\n")
 	b.WriteString("- counterparty_account: FULL recipient bank account number or wallet account string visible on transfer screenshot (no spaces or dashes), or \"\" if not applicable/not visible.\n")
 	b.WriteString("- occurred_at: RFC3339 timestamp with +07:00 offset if visible on receipt, or \"\" if not visible.\n")
+	b.WriteString("- note: always return \"\". The user enters this field manually.\n")
 	b.WriteString("- confidence: float between 0.0 and 1.0.\n")
 	if len(expenseNames) > 0 {
 		b.WriteString("- Available expense categories: " + strings.Join(expenseNames, ", ") + ".\n")
