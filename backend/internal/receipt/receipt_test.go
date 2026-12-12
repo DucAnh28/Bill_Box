@@ -521,6 +521,9 @@ func TestWorkerSuccessFailureRetryAndColdReload(t *testing.T) {
 	if tx.Status != domain.TransactionStatusDraftAI || tx.AmountVND != 65000 || tx.CategoryID == nil || *tx.CategoryID != foodCatID {
 		t.Fatalf("unexpected draft_ai transaction: %+v", tx)
 	}
+	if tx.Note != "" {
+		t.Fatalf("expected a blank draft note even when AI supplied one, got %q", tx.Note)
+	}
 	if tx.AttachmentID == nil || *tx.AttachmentID != uploaded.Attachment.ID {
 		t.Fatalf("expected transaction linked to attachment %s, got %+v", uploaded.Attachment.ID, tx.AttachmentID)
 	}
