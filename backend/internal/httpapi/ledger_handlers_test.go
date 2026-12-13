@@ -19,6 +19,7 @@ import (
 )
 
 type memoryLedgerRepo struct {
+	pins         map[uuid.UUID]bool
 	mu           sync.Mutex
 	categories   map[uuid.UUID]domain.Category
 	transactions map[uuid.UUID]domain.Transaction
@@ -27,6 +28,7 @@ type memoryLedgerRepo struct {
 
 func newMemoryLedgerRepo() *memoryLedgerRepo {
 	return &memoryLedgerRepo{
+		pins:         make(map[uuid.UUID]bool),
 		categories:   make(map[uuid.UUID]domain.Category),
 		transactions: make(map[uuid.UUID]domain.Transaction),
 		rules:        make([]domain.CounterpartyRule, 0),
@@ -880,6 +882,75 @@ func TestCounterpartyRuleHTTPFlowAndZeroPeek(t *testing.T) {
 		}
 		if len(actorSearch.Transactions) != wantLen {
 			t.Fatalf("%s account search leaked User A tx: want=%d got=%d (%+v)", actor.name, wantLen, len(actorSearch.Transactions), actorSearch.Transactions)
+		}
+	}
+}
+
+func (r *memoryLedgerRepo) ListTransactionSuggestions(ctx context.Context, userID domain.UserID, typ domain.TransactionType, prefix string) ([]domain.TransactionSuggestion, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []domain.TransactionSuggestion{}
+	for _, tx := range r.transactions {
+		if tx.UserID == userID && tx.Type == typ && strings.HasPrefix(tx.MerchantOrCounterparty, prefix) {
+			out = append(out, domain.TransactionSuggestion{Type: typ, MerchantOrCounterparty: tx.MerchantOrCounterparty, AmountVND: tx.AmountVND, Pinned: r.pins[tx.ID]})
+		}
+	}
+	return out, nil
+}
+
+func (r *memoryLedgerRepo) SetTransactionPin(ctx context.Context, userID domain.UserID, typ domain.TransactionType, merchant string, pinned bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, tx := range r.transactions {
+		if tx.UserID == userID && tx.Type == typ && tx.MerchantOrCounterparty == merchant {
+			r.pins[tx.ID] = pinned
+			return nil
+		}
+	}
+	return domain.ErrNotFound
+}
+
+func TestTransactionSuggestionsHTTP(t *testing.T) {
+	router, admin, owner, other := setupPhase2TestHarness(t)
+	const path = "/api/v1/transaction-suggestions"
+	const get = path + "?type=expense"
+	if rec := doJSONRequest(t, router, http.MethodGet, get, "", nil); rec.Code != 401 {
+		t.Fatalf("unauthenticated status %d", rec.Code)
+	}
+	for _, suffix := range []string{"", "?type=invalid", "?type=income&q=" + strings.Repeat("a", 161)} {
+		if rec := doJSONRequest(t, router, http.MethodGet, path+suffix, owner, nil); rec.Code != 400 {
+			t.Fatalf("bad filter status %d", rec.Code)
+		}
+	}
+	body := map[string]any{"type": "expense", "merchantOrCounterparty": "Xăng xe"}
+	if rec := doJSONRequest(t, router, http.MethodPatch, path, owner, body); rec.Code != 400 {
+		t.Fatalf("missing pinned status %d", rec.Code)
+	}
+	tx := map[string]any{"type": "expense", "merchantOrCounterparty": "Xăng xe", "amountVnd": 50000, "note": "private", "occurredAt": "2026-12-13T09:00:00Z"}
+	if rec := doJSONRequest(t, router, http.MethodPost, "/api/v1/transactions", owner, tx); rec.Code != 201 {
+		t.Fatalf("create failed: %d %s", rec.Code, rec.Body.String())
+	}
+	body["pinned"] = true
+	for _, token := range []string{other, admin} {
+		if rec := doJSONRequest(t, router, http.MethodPatch, path, token, body); rec.Code != 404 {
+			t.Fatalf("foreign pin status %d", rec.Code)
+		}
+		if rec := doJSONRequest(t, router, http.MethodGet, get, token, nil); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"suggestions":[]}` {
+			t.Fatalf("foreign suggestions %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	for _, pinned := range []bool{true, false} {
+		body["pinned"] = pinned
+		if rec := doJSONRequest(t, router, http.MethodPatch, path, owner, body); rec.Code != 204 {
+			t.Fatalf("pin failed: %d %s", rec.Code, rec.Body.String())
+		}
+		rec := doJSONRequest(t, router, http.MethodGet, get+"&q=X", owner, nil)
+		var payload struct {
+			Suggestions []domain.TransactionSuggestion `json:"suggestions"`
+		}
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &payload) != nil || len(payload.Suggestions) != 1 || payload.Suggestions[0].Pinned != pinned ||
+			!strings.Contains(rec.Body.String(), `"categoryId":null`) || strings.Contains(rec.Body.String(), "private") {
+			t.Fatalf("unexpected status or response: %d %s", rec.Code, rec.Body.String())
 		}
 	}
 }

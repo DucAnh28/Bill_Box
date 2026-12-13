@@ -29,3 +29,12 @@ type DashboardSummary struct {
 	Cashflow6M          []MonthlyCashflowPoint `json:"cashflow6m"`
 	ExpenseByCategory   []CategorySpendSummary `json:"expenseByCategory"`
 }
+
+// TransactionSuggestion contains only the reusable fields from a manual entry.
+type TransactionSuggestion struct {
+	Type                   TransactionType `json:"type"`
+	MerchantOrCounterparty string          `json:"merchantOrCounterparty"`
+	AmountVND              int64           `json:"amountVnd"`
+	CategoryID             *uuid.UUID      `json:"categoryId"`
+	Pinned                 bool            `json:"pinned"`
+}

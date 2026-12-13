@@ -18,6 +18,7 @@ import type {
   TransactionResponse,
   TransactionsResponse,
   TransactionStatus,
+  TransactionSuggestion,
   TransactionType,
   UploadReceiptResponse,
   UserStatus,
@@ -403,6 +404,19 @@ export function listTransactions(
 
   const qs = params.toString();
   return request<TransactionsResponse>(`/api/v1/transactions${qs ? `?${qs}` : ''}`, { signal });
+}
+
+export function listTransactionSuggestions(type: TransactionType, query: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ type });
+  if (query) params.set('q', query);
+  return request<{ suggestions: TransactionSuggestion[] }>(`/api/v1/transaction-suggestions?${params}`, { signal });
+}
+
+export function setTransactionPin({ type, merchantOrCounterparty, pinned }: TransactionSuggestion) {
+  return request<void>('/api/v1/transaction-suggestions', {
+    method: 'PATCH',
+    body: { type, merchantOrCounterparty, pinned: !pinned },
+  });
 }
 
 export interface CreateTransactionPayload {

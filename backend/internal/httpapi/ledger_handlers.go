@@ -344,6 +344,48 @@ func handleDeleteTransaction(ledgerSvc *ledger.Service) http.HandlerFunc {
 	}
 }
 
+func handleListTransactionSuggestions(svc *ledger.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		caller, ok := userFromContext(req.Context())
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+			return
+		}
+		q := req.URL.Query()
+		items, err := svc.ListTransactionSuggestions(req.Context(), caller.ID, domain.TransactionType(q.Get("type")), q.Get("q"))
+		if err != nil {
+			writeLedgerError(w, err, "unable to list transaction suggestions")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, map[string][]domain.TransactionSuggestion{"suggestions": items})
+	}
+}
+
+func handleSetTransactionPin(svc *ledger.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		caller, ok := userFromContext(req.Context())
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+			return
+		}
+		var body struct {
+			Type                   domain.TransactionType `json:"type"`
+			MerchantOrCounterparty string                 `json:"merchantOrCounterparty"`
+			Pinned                 *bool                  `json:"pinned"`
+		}
+		if err := decodeJSON(w, req, &body); err != nil || body.Pinned == nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", "expected type, merchantOrCounterparty and pinned")
+			return
+		}
+		if err := svc.SetTransactionPin(req.Context(), caller.ID, body.Type, body.MerchantOrCounterparty, *body.Pinned); err != nil {
+			writeLedgerError(w, err, "unable to update transaction pin")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 func handleLookupCounterpartyRule(ledgerSvc *ledger.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		caller, ok := userFromContext(req.Context())
