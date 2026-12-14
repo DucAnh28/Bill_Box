@@ -106,6 +106,14 @@ export interface Transaction {
   updatedAt: string;
 }
 
+export interface TransactionSuggestion {
+  type: TransactionType;
+  merchantOrCounterparty: string;
+  categoryId: string | null;
+  amountVnd: number;
+  pinned: boolean;
+}
+
 export interface CounterpartyRule {
   id: string;
   userId: string;

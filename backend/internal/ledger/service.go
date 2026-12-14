@@ -116,6 +116,8 @@ type Repository interface {
 	CreateTransaction(ctx context.Context, userID domain.UserID, input CreateTransactionInput) (domain.Transaction, error)
 	UpdateTransaction(ctx context.Context, userID domain.UserID, txID uuid.UUID, input UpdateTransactionInput) (domain.Transaction, error)
 	DeleteTransaction(ctx context.Context, userID domain.UserID, txID uuid.UUID) error
+	ListTransactionSuggestions(ctx context.Context, userID domain.UserID, txType domain.TransactionType, prefix string) ([]domain.TransactionSuggestion, error)
+	SetTransactionPin(ctx context.Context, userID domain.UserID, txType domain.TransactionType, merchant string, pinned bool) error
 	UpsertCounterpartyRule(ctx context.Context, userID domain.UserID, rule domain.CounterpartyRule) error
 	FindCounterpartyRule(ctx context.Context, userID domain.UserID, txType domain.TransactionType, bank, account string) (domain.CounterpartyRule, bool, error)
 	SyncDraftsForCounterpartyRule(ctx context.Context, userID domain.UserID, rule domain.CounterpartyRule) (int64, error)
@@ -283,6 +285,31 @@ func (s *Service) ListTransactions(ctx context.Context, userID domain.UserID, fi
 		Transactions: rows,
 		NextCursor:   nextCursor,
 	}, nil
+}
+
+func (s *Service) ListTransactionSuggestions(ctx context.Context, userID domain.UserID, txType domain.TransactionType, prefix string) ([]domain.TransactionSuggestion, error) {
+	if !isValidTxType(txType) {
+		return nil, fmt.Errorf("%w: type must be income or expense", domain.ErrInvalidInput)
+	}
+	prefix, err := normalizeTextField("q", prefix, maxMerchantRunes)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.ListTransactionSuggestions(ctx, userID, txType, prefix)
+}
+
+func (s *Service) SetTransactionPin(ctx context.Context, userID domain.UserID, txType domain.TransactionType, merchant string, pinned bool) error {
+	if !isValidTxType(txType) {
+		return fmt.Errorf("%w: type must be income or expense", domain.ErrInvalidInput)
+	}
+	merchant, err := normalizeTextField("merchantOrCounterparty", merchant, maxMerchantRunes)
+	if err != nil {
+		return err
+	}
+	if merchant == "" {
+		return fmt.Errorf("%w: merchantOrCounterparty is required", domain.ErrInvalidInput)
+	}
+	return s.repo.SetTransactionPin(ctx, userID, txType, merchant, pinned)
 }
 
 func (s *Service) CreateTransaction(ctx context.Context, userID domain.UserID, input CreateTransactionInput) (domain.Transaction, error) {

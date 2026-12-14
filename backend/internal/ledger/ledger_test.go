@@ -658,3 +658,11 @@ func TestCounterpartyMemoryAutoLearnAndRecencyOverride(t *testing.T) {
 		t.Fatalf("expected ErrInvalidInput for overlong account, got %v", err)
 	}
 }
+
+func (r *stubLedgerRepo) ListTransactionSuggestions(context.Context, domain.UserID, domain.TransactionType, string) ([]domain.TransactionSuggestion, error) {
+	return []domain.TransactionSuggestion{}, nil
+}
+
+func (r *stubLedgerRepo) SetTransactionPin(context.Context, domain.UserID, domain.TransactionType, string, bool) error {
+	return domain.ErrNotFound
+}

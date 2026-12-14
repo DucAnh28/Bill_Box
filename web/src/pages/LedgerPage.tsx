@@ -5,6 +5,7 @@ import type {
   CounterpartyRule,
   Transaction,
   TransactionStatus,
+  TransactionSuggestion,
   TransactionType,
 } from '../types/api';
 import {
@@ -32,6 +33,7 @@ import {
   RefreshIcon,
   SearchIcon,
 } from '../components/Icons';
+import { TransactionSuggestions } from '../components/TransactionSuggestions';
 import { TransactionDetails } from '../components/TransactionDetails';
 import { LedgerDetailPanel } from '../components/LedgerDetailPanel';
 
@@ -75,6 +77,9 @@ export function LedgerPage({
   // Inline create form state (no modal)
   const [showCreateForm, setShowCreateForm] = useState<boolean>(false);
   const [newType, setNewType] = useState<TransactionType>('expense');
+  const amountInput = useRef<HTMLInputElement>(null);
+  const suggestionApplied = useRef(false);
+  const amountManualRef = useRef(false);
   const [newAmount, setNewAmount] = useState<string>('');
   const [newCategoryId, setNewCategoryId] = useState<string>('');
   const [newMerchant, setNewMerchant] = useState<string>('');
@@ -266,28 +271,39 @@ export function LedgerPage({
   );
 
   const handleToggleCreateForm = () => {
-    setShowCreateForm((prev) => {
-      const opening = !prev;
-      if (opening) {
-        setNewOccurredAt(toVietnamDateTimeLocalValue());
-        setCreateError(null);
-      }
-      categoryManualRef.current = false;
-      merchantManualRef.current = false;
-      bankManualRef.current = false;
-      setAutoAppliedRule(false);
-      return opening;
-    });
+    if (!showCreateForm) {
+      setNewOccurredAt(toVietnamDateTimeLocalValue());
+      setCreateError(null);
+    }
+    setShowCreateForm(!showCreateForm);
+  };
+
+  const applySuggestion = (item: TransactionSuggestion) => {
+    suggestionApplied.current = true;
+    merchantManualRef.current = true;
+    setNewMerchant(item.merchantOrCounterparty);
+    if (!categoryManualRef.current) setNewCategoryId(item.categoryId ?? '');
+    if (!amountManualRef.current) {
+      setNewAmount(String(item.amountVnd));
+      amountInput.current?.select();
+    }
+  };
+
+  const clearSuggestedFields = () => {
+    if (!suggestionApplied.current) return;
+    suggestionApplied.current = false;
+    merchantManualRef.current = false;
+    setNewMerchant('');
+    if (!categoryManualRef.current) setNewCategoryId('');
+    if (!amountManualRef.current) setNewAmount('');
   };
 
   const handleNewTypeChange = (nextType: TransactionType) => {
+    if (nextType === newType) return;
+    clearSuggestedFields();
+    categoryManualRef.current = false;
+    setNewCategoryId('');
     setNewType(nextType);
-    if (newCategoryId) {
-      const cat = categoryById.get(newCategoryId);
-      if (cat && cat.type !== nextType) {
-        setNewCategoryId('');
-      }
-    }
   };
 
   const handleCreateTransaction = async (e: FormEvent) => {
@@ -314,6 +330,9 @@ export function LedgerPage({
         status: 'confirmed',
       });
 
+      if (suggestionApplied.current && !categoryManualRef.current) setNewCategoryId('');
+      suggestionApplied.current = false;
+      amountManualRef.current = false;
       setNewAmount('');
       setNewMerchant('');
       setNewCounterpartyBank('');
@@ -463,14 +482,9 @@ export function LedgerPage({
           className="bb-card flex flex-col gap-4 p-5"
           noValidate
         >
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-display text-[17.5px] font-bold text-[#3A3142]">
-              Ghi giao dịch mới
-            </h2>
-            <span className="text-[13px] text-[#6B6175]">
-              Số tiền nhập nguyên dương VND; chiều dòng tiền xác định theo Chi/Thu.
-            </span>
-          </div>
+          <h2 className="font-display text-[17.5px] font-bold text-[#3A3142]">
+            Ghi giao dịch mới
+          </h2>
 
           {createError && (
             <div
@@ -488,6 +502,7 @@ export function LedgerPage({
               <div className="grid grid-cols-2 rounded-full border border-[#DDD2C3] bg-[#F5F0E8] p-1">
                 <button
                   type="button"
+                  disabled={creating}
                   onClick={() => handleNewTypeChange('expense')}
                   className={`min-h-[38px] rounded-full text-[13.5px] font-bold transition cursor-pointer ${
                     newType === 'expense' ? 'bg-[#F1D592] text-[#3A3142]' : 'text-[#4E4557]'
@@ -497,6 +512,7 @@ export function LedgerPage({
                 </button>
                 <button
                   type="button"
+                  disabled={creating}
                   onClick={() => handleNewTypeChange('income')}
                   className={`min-h-[38px] rounded-full text-[13.5px] font-bold transition cursor-pointer ${
                     newType === 'income' ? 'bg-[#F1D592] text-[#3A3142]' : 'text-[#4E4557]'
@@ -508,6 +524,35 @@ export function LedgerPage({
               {newType === 'income' && <button type="button" className="bb-btn-secondary mt-2" onClick={() => openDeposits('new')}>Mở sổ tiền gửi</button>}
             </div>
 
+            <label className="flex min-w-0 flex-col gap-1.5 lg:col-span-2">
+              <span className="text-[13.5px] font-semibold text-[#4E4557]">Nơi chi / Đối tác</span>
+              <input
+                type="text"
+                className="bb-input"
+                placeholder="Cơm tấm, Grab, Lương tháng..."
+                autoComplete="off"
+                value={newMerchant}
+                onChange={(e) => {
+                  clearSuggestedFields();
+                  merchantManualRef.current = !!e.target.value.trim();
+                  setNewMerchant(e.target.value);
+                }}
+                maxLength={160}
+                disabled={creating}
+              />
+            </label>
+
+            {!newCounterpartyAccount.trim() && !newCounterpartyBank.trim() && (
+              <TransactionSuggestions
+                key={newType}
+                type={newType}
+                query={newMerchant.trim()}
+                categories={categoryById}
+                disabled={creating}
+                onApply={applySuggestion}
+              />
+            )}
+
             <label className="flex flex-col gap-1.5">
               <span className="text-[13.5px] font-semibold text-[#4E4557]">Số tiền (VND)</span>
               <input
@@ -515,8 +560,12 @@ export function LedgerPage({
                 inputMode="numeric"
                 className="bb-input bb-num font-semibold"
                 placeholder="Ví dụ: 55000"
+                ref={amountInput}
                 value={newAmount}
-                onChange={(e) => setNewAmount(e.target.value)}
+                onChange={(e) => {
+                  amountManualRef.current = !!e.target.value.trim();
+                  setNewAmount(e.target.value);
+                }}
                 disabled={creating}
                 required
               />
@@ -548,22 +597,6 @@ export function LedgerPage({
             </label>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-[13.5px] font-semibold text-[#4E4557]">Nơi chi / Đối tác</span>
-              <input
-                type="text"
-                className="bb-input"
-                placeholder="Cơm tấm, Grab, Lương tháng..."
-                value={newMerchant}
-                onChange={(e) => {
-                  merchantManualRef.current = true;
-                  setNewMerchant(e.target.value);
-                }}
-                maxLength={160}
-                disabled={creating}
-              />
-            </label>
-
-            <label className="flex flex-col gap-1.5">
               <span className="text-[13.5px] font-semibold text-[#4E4557]">Thời gian (UTC+7)</span>
               <input
                 type="datetime-local"
@@ -575,7 +608,7 @@ export function LedgerPage({
               />
             </label>
 
-            <label className="flex flex-col gap-1.5">
+            <label className="flex flex-col gap-1.5 lg:col-span-3">
               <span className="text-[13.5px] font-semibold text-[#4E4557]">Ghi chú</span>
               <input
                 type="text"
@@ -598,7 +631,7 @@ export function LedgerPage({
                 placeholder="Ví dụ: TCB, VCB, MB..."
                 value={newCounterpartyBank}
                 onChange={(e) => {
-                  bankManualRef.current = true;
+                  bankManualRef.current = !!e.target.value.trim();
                   setNewCounterpartyBank(e.target.value);
                 }}
                 maxLength={32}
@@ -606,7 +639,7 @@ export function LedgerPage({
               />
             </label>
 
-            <label className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-2">
+            <label className="flex flex-col gap-1.5 lg:col-span-2">
               <span className="text-[13.5px] font-semibold text-[#4E4557]">
                 Số tài khoản nhận (đầy đủ · tùy chọn)
               </span>
