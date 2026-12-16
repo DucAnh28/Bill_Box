@@ -1,4 +1,4 @@
-.monthly-mast, .monthly-period, .monthly-deposit, .monthly-more > summary {
+.monthly-mast, .monthly-period, .monthly-deposit {
   display: flex;
   align-items: center;
 }
@@ -89,20 +89,7 @@
   border-radius: 14px;
 }
 .monthly-deposit > svg { margin-left: auto; flex: none; }
-.monthly-more > summary {
-  justify-content: space-between;
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 12px;
-  cursor: pointer;
-  color: var(--color-ink-2);
-  font-size: 14px;
-  font-weight: 600;
-  list-style: none;
-}
-.monthly-more > summary::-webkit-details-marker { display: none; }
-.monthly-more[open] > summary svg { transform: rotate(90deg); }
-.monthly-overview :is(button, summary):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.monthly-overview button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 @media (min-width: 900px) {
   .monthly-content { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); padding: 20px 24px; }
   .monthly-balance { grid-row: span 2; align-content: center; }
