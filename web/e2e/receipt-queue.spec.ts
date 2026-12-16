@@ -12,6 +12,7 @@ test('AI queue shows only the five newest jobs across uploads and refreshes', as
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname.slice('/api/v1/'.length);
     if (path === 'receipts/upload') {
+      expect(route.request().postDataBuffer()!.toString('latin1')).toMatch(/name="aiDestination"\s+current/);
       jobs.unshift(job(9, 'pending'));
       return route.fulfill({ status: 202, json: { job: jobs[0] } });
     }
@@ -22,7 +23,7 @@ test('AI queue shows only the five newest jobs across uploads and refreshes', as
       deposits: [],
       'dashboard/summary': { draftCount: 0, confirmedIncomeVnd: 0, confirmedExpenseVnd: 0, netCashflowVnd: 0 },
       health: { status: 'ok', dbConnected: true },
-      'receipt-jobs': { jobs },
+      'receipt-jobs': { jobs, aiConfigured: true, aiDestination: { id: 'current', origin: 'https://vision.example', model: 'vision/current' } },
     };
     await route.fulfill({ json: data[path] ?? {} });
   });
