@@ -137,7 +137,7 @@ func TestNineRouterProviderHTTPAndSecretMasking(t *testing.T) {
 	defer srv.Close()
 
 	provider := NewNineRouterProvider(srv.URL+"/v1", "gemini/gemini-3.5-flash-lite", secretKey, srv.Client())
-	res, rawJSON, err := provider.Extract(context.Background(), testWebPBytes(), "image/webp", []domain.Category{
+	res, rawJSON, err := provider.Extract(context.Background(), []Image{{testWebPBytes(), "image/webp"}}, []domain.Category{
 		{ID: uuid.New(), Name: "Di chuyển", Type: domain.TransactionTypeExpense},
 	})
 	if err != nil {
@@ -167,7 +167,7 @@ func TestNineRouterProviderHTTPAndSecretMasking(t *testing.T) {
 			}
 		}
 	}
-	_, _, err = errProvider.Extract(context.Background(), testWebPBytes(), "image/webp", nil)
+	_, _, err = errProvider.Extract(context.Background(), []Image{{testWebPBytes(), "image/webp"}}, nil)
 	if !errors.Is(err, domain.ErrAIExtractionFailed) {
 		t.Fatalf("expected ErrAIExtractionFailed, got %v", err)
 	}
@@ -199,22 +199,24 @@ func newMemoryReceiptRepo() *memoryReceiptRepo {
 	}
 }
 
-func (r *memoryReceiptRepo) CreateAttachmentAndJob(_ context.Context, userID domain.UserID, att domain.Attachment, job domain.ReceiptJob) (domain.Attachment, domain.ReceiptJob, error) {
+func (r *memoryReceiptRepo) CreateAttachmentsAndJob(_ context.Context, userID domain.UserID, atts []domain.Attachment, job domain.ReceiptJob) ([]domain.Attachment, domain.ReceiptJob, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.failCreate {
-		return domain.Attachment{}, domain.ReceiptJob{}, errors.New("db insert failure")
+		return nil, domain.ReceiptJob{}, errors.New("db insert failure")
 	}
 	now := time.Now().UTC()
-	att.UserID = userID
-	att.CreatedAt = now
+	for i := range atts {
+		atts[i].UserID = userID
+		atts[i].CreatedAt = now
+		r.attachments[atts[i].ID] = atts[i]
+	}
 	job.UserID = userID
-	job.AttachmentID = att.ID
+	job.AttachmentID = atts[0].ID
 	job.CreatedAt = now
 	job.UpdatedAt = now
-	r.attachments[att.ID] = att
 	r.jobs[job.ID] = job
-	return att, job, nil
+	return atts, job, nil
 }
 
 func (r *memoryReceiptRepo) ListReceiptJobs(_ context.Context, userID domain.UserID, limit int) ([]domain.ReceiptJob, error) {
@@ -256,7 +258,7 @@ func (r *memoryReceiptRepo) ClearFailedJobs(_ context.Context, userID domain.Use
 	return count, nil
 }
 
-func (r *memoryReceiptRepo) RetryReceiptJob(_ context.Context, userID domain.UserID, jobID uuid.UUID, maxAttempts int) (domain.ReceiptJob, error) {
+func (r *memoryReceiptRepo) RetryReceiptJob(_ context.Context, userID domain.UserID, jobID uuid.UUID, maxAttempts int, destination string) (domain.ReceiptJob, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	j, ok := r.jobs[jobID]
@@ -267,6 +269,7 @@ func (r *memoryReceiptRepo) RetryReceiptJob(_ context.Context, userID domain.Use
 		return domain.ReceiptJob{}, domain.ErrReceiptJobNotRetryable
 	}
 	j.Status = domain.ReceiptJobStatusPending
+	j.AIDestination = destination
 	j.ErrorMessage = ""
 	j.UpdatedAt = time.Now().UTC()
 	r.jobs[jobID] = j
@@ -318,7 +321,7 @@ func (r *memoryReceiptRepo) FindCounterpartyRule(
 	return matches[0], true, nil
 }
 
-func (r *memoryReceiptRepo) ClaimNextPendingJob(_ context.Context, maxAttempts int) (ClaimedJob, bool, error) {
+func (r *memoryReceiptRepo) ClaimNextPendingJob(_ context.Context, maxAttempts int, destination string) (ClaimedJob, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var candidates []domain.ReceiptJob
@@ -333,11 +336,13 @@ func (r *memoryReceiptRepo) ClaimNextPendingJob(_ context.Context, maxAttempts i
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].CreatedAt.Before(candidates[j].CreatedAt) })
 	j := candidates[0]
 	j.Status = domain.ReceiptJobStatusProcessing
-	j.Attempts++
+	if destination == "" || j.AIDestination == destination {
+		j.Attempts++
+	}
 	j.ErrorMessage = ""
 	j.UpdatedAt = time.Now().UTC()
 	r.jobs[j.ID] = j
-	return ClaimedJob{Job: j, Attachment: r.attachments[j.AttachmentID]}, true, nil
+	return ClaimedJob{Job: j, Attachments: []domain.Attachment{r.attachments[j.AttachmentID]}}, true, nil
 }
 
 func (r *memoryReceiptRepo) CompleteJobWithDraftTransaction(_ context.Context, userID domain.UserID, jobID uuid.UUID, txInput DraftTransactionInput, _ json.RawMessage) (domain.Transaction, domain.ReceiptJob, error) {
@@ -391,11 +396,11 @@ func (r *memoryReceiptRepo) FailReceiptJob(_ context.Context, userID domain.User
 }
 
 type mockAIProvider struct {
-	fn func(ctx context.Context, imageBytes []byte, mimeType string, categories []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error)
+	fn func(ctx context.Context, images []Image, categories []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error)
 }
 
-func (m *mockAIProvider) Extract(ctx context.Context, imageBytes []byte, mimeType string, categories []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error) {
-	return m.fn(ctx, imageBytes, mimeType, categories)
+func (m *mockAIProvider) Extract(ctx context.Context, images []Image, categories []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error) {
+	return m.fn(ctx, images, categories)
 }
 
 type mockDriveSyncer struct {
@@ -442,13 +447,13 @@ func TestWorkerSuccessFailureRetryAndColdReload(t *testing.T) {
 
 	// 1. Upload cleans up local file if DB insert fails.
 	repo.failCreate = true
-	if _, err := svc.UploadReceipt(ctx, userA, "receipt.webp", "image/webp", testWebPBytes()); err == nil {
+	if _, err := svc.UploadReceipt(ctx, userA, [][]byte{testWebPBytes()}, 1, "test"); err == nil {
 		t.Fatalf("expected upload error when DB fails")
 	}
 	repo.failCreate = false
 
 	// 2. Upload succeeds -> queues pending job.
-	uploaded, err := svc.UploadReceipt(ctx, userA, "receipt.webp", "image/webp", testWebPBytes())
+	uploaded, err := svc.UploadReceipt(ctx, userA, [][]byte{testWebPBytes()}, 1, "test")
 	if err != nil {
 		t.Fatalf("UploadReceipt failed: %v", err)
 	}
@@ -457,14 +462,14 @@ func TestWorkerSuccessFailureRetryAndColdReload(t *testing.T) {
 	}
 
 	// Retry on pending job must fail with ErrReceiptJobNotRetryable.
-	if _, err := svc.RetryJob(ctx, userA, uploaded.Job.ID); !errors.Is(err, domain.ErrReceiptJobNotRetryable) {
+	if _, err := svc.RetryJob(ctx, userA, uploaded.Job.ID, "test"); !errors.Is(err, domain.ErrReceiptJobNotRetryable) {
 		t.Fatalf("expected ErrReceiptJobNotRetryable for pending job, got %v", err)
 	}
 
 	// 3. First worker attempt fails -> job becomes failed.
 	failFirst := true
 	provider := &mockAIProvider{
-		fn: func(_ context.Context, _ []byte, _ string, _ []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error) {
+		fn: func(_ context.Context, _ []Image, _ []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error) {
 			if failFirst {
 				failFirst = false
 				return domain.ReceiptExtractionResult{}, nil, domain.ErrAIExtractionFailed
@@ -495,7 +500,7 @@ func TestWorkerSuccessFailureRetryAndColdReload(t *testing.T) {
 	if _, err := svc.GetJob(ctx, userB, uploaded.Job.ID); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound for cross-tenant GetJob, got %v", err)
 	}
-	if _, err := svc.RetryJob(ctx, userB, uploaded.Job.ID); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := svc.RetryJob(ctx, userB, uploaded.Job.ID, "test"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound for cross-tenant RetryJob, got %v", err)
 	}
 	if _, err := svc.ResolveAttachmentFile(ctx, userB, uploaded.Attachment.ID); !errors.Is(err, domain.ErrNotFound) {
@@ -503,7 +508,7 @@ func TestWorkerSuccessFailureRetryAndColdReload(t *testing.T) {
 	}
 
 	// 4. Owner retries failed job -> returns to pending with cleared error_message.
-	retried, err := svc.RetryJob(ctx, userA, uploaded.Job.ID)
+	retried, err := svc.RetryJob(ctx, userA, uploaded.Job.ID, "test")
 	if err != nil || retried.Status != domain.ReceiptJobStatusPending || retried.ErrorMessage != "" {
 		t.Fatalf("expected retried pending job, got %+v err=%v", retried, err)
 	}
@@ -529,7 +534,7 @@ func TestWorkerSuccessFailureRetryAndColdReload(t *testing.T) {
 	}
 
 	// Retry on succeeded job must fail with ErrReceiptJobNotRetryable.
-	if _, err := svc.RetryJob(ctx, userA, uploaded.Job.ID); !errors.Is(err, domain.ErrReceiptJobNotRetryable) {
+	if _, err := svc.RetryJob(ctx, userA, uploaded.Job.ID, "test"); !errors.Is(err, domain.ErrReceiptJobNotRetryable) {
 		t.Fatalf("expected ErrReceiptJobNotRetryable for succeeded job, got %v", err)
 	}
 
@@ -586,22 +591,22 @@ func TestWorkerCounterpartyMemoryOptionBAndTenantIsolation(t *testing.T) {
 	})
 
 	svc := NewService(repo, local, drive)
-	upA, err := svc.UploadReceipt(ctx, userA, "tcb-a.webp", "image/webp", testWebPBytes())
+	upA, err := svc.UploadReceipt(ctx, userA, [][]byte{testWebPBytes()}, 1, "test")
 	if err != nil {
 		t.Fatalf("UploadReceipt A: %v", err)
 	}
-	upB, err := svc.UploadReceipt(ctx, userB, "tcb-b.webp", "image/webp", testWebPBytes())
+	upB, err := svc.UploadReceipt(ctx, userB, [][]byte{testWebPBytes()}, 1, "test")
 	if err != nil {
 		t.Fatalf("UploadReceipt B: %v", err)
 	}
-	upMasked, err := svc.UploadReceipt(ctx, userA, "masked.webp", "image/webp", testWebPBytes())
+	upMasked, err := svc.UploadReceipt(ctx, userA, [][]byte{testWebPBytes()}, 1, "test")
 	if err != nil {
 		t.Fatalf("UploadReceipt masked: %v", err)
 	}
 
 	callIdx := 0
 	provider := &mockAIProvider{
-		fn: func(_ context.Context, _ []byte, _ string, _ []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error) {
+		fn: func(_ context.Context, _ []Image, _ []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error) {
 			callIdx++
 			if callIdx == 3 {
 				// Masked account must NOT trigger counterparty memory lookup.

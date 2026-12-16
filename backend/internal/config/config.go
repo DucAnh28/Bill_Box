@@ -13,8 +13,8 @@ var validSchemaPattern = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
 
 // Config holds all runtime settings for the BillBox backend.
 type Config struct {
-	Port             string
-	AppBaseURL       string
+	Port              string
+	AppBaseURL        string
 	DatabaseURL       string
 	DBSchema          string
 	DBSimpleProtocol  bool
@@ -23,10 +23,6 @@ type Config struct {
 	SeedAdminEmail    string
 	SeedAdminPassword string
 	SeedAdminName     string
-
-	AIBaseURL string
-	AIModel   string
-	AIAPIKey  string
 
 	UploadDir        string
 	HotRetentionDays int
@@ -59,21 +55,18 @@ func ValidateSchemaName(schema string) error {
 // Load reads runtime configuration from environment variables with safe defaults.
 func Load() (Config, error) {
 	cfg := Config{
-		Port:             envOrDefault("PORT", "8095"),
-		AppBaseURL:       envOrDefault("APP_BASE_URL", "http://127.0.0.1:8095"),
-		DatabaseURL:       strings.TrimSpace(os.Getenv("DATABASE_URL")),
-		DBSchema:          envOrDefault("DB_SCHEMA", "billbox_test"),
-		JWTSecret:         strings.TrimSpace(os.Getenv("JWT_SECRET")),
-		SeedAdminEmail:    strings.ToLower(strings.TrimSpace(os.Getenv("SEED_ADMIN_EMAIL"))),
-		SeedAdminPassword: os.Getenv("SEED_ADMIN_PASSWORD"),
-		SeedAdminName:     envOrDefault("SEED_ADMIN_NAME", "Admin"),
-		AIBaseURL:        envOrDefault("AI_BASE_URL", "http://127.0.0.1:20128/v1"),
-		AIModel:          envOrDefault("AI_MODEL", "gemini/gemini-3.5-flash-lite"),
-		AIAPIKey:         strings.TrimSpace(os.Getenv("AI_API_KEY")),
-		UploadDir:        envOrDefault("UPLOAD_DIR", "./data/uploads"),
-		GogBin:           envOrDefault("GOG_BIN", "gog"),
-		GDriveRootFolder: envOrDefault("GDRIVE_ROOT_FOLDER", "BillBox"),
-		SMTPHost:         strings.TrimSpace(os.Getenv("SMTP_HOST")),
+		Port:                     envOrDefault("PORT", "8095"),
+		AppBaseURL:               envOrDefault("APP_BASE_URL", "http://127.0.0.1:8095"),
+		DatabaseURL:              strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		DBSchema:                 envOrDefault("DB_SCHEMA", "billbox_test"),
+		JWTSecret:                strings.TrimSpace(os.Getenv("JWT_SECRET")),
+		SeedAdminEmail:           strings.ToLower(strings.TrimSpace(os.Getenv("SEED_ADMIN_EMAIL"))),
+		SeedAdminPassword:        os.Getenv("SEED_ADMIN_PASSWORD"),
+		SeedAdminName:            envOrDefault("SEED_ADMIN_NAME", "Admin"),
+		UploadDir:                envOrDefault("UPLOAD_DIR", "./data/uploads"),
+		GogBin:                   envOrDefault("GOG_BIN", "gog"),
+		GDriveRootFolder:         envOrDefault("GDRIVE_ROOT_FOLDER", "BillBox"),
+		SMTPHost:                 strings.TrimSpace(os.Getenv("SMTP_HOST")),
 		SMTPUser:                 strings.TrimSpace(os.Getenv("SMTP_USER")),
 		SMTPPass:                 strings.TrimSpace(os.Getenv("SMTP_PASS")),
 		SMTPFrom:                 strings.TrimSpace(os.Getenv("SMTP_FROM")),

@@ -33,6 +33,7 @@ func main() {
 	var authSvc *auth.Service
 	var ledgerSvc *ledger.Service
 	var receiptSvc *receipt.Service
+	var aiProvider *receipt.ConfiguredAI
 	if cfg.DatabaseURL != "" {
 		tokenMgr, err := auth.NewTokenManager(cfg.JWTSecret, time.Duration(cfg.JWTTTLHours)*time.Hour)
 		if err != nil {
@@ -51,9 +52,8 @@ func main() {
 		authRepo := db.NewAuthRepo(store)
 		inviteMailer := mailer.NewAutoMailer(cfg)
 		authSvc = auth.NewService(authRepo, tokenMgr, inviteMailer, cfg.AppBaseURL)
-		ledgerSvc = ledger.NewService(db.NewLedgerRepo(store))
-
 		localStore := storage.NewLocalFileStore(cfg.UploadDir)
+
 		var driveSyncer storage.DriveSyncer
 		if storage.IsGogAvailable(cfg.GogBin) {
 			driveSyncer = storage.NewGogDriveSyncer(cfg.GogBin, cfg.GDriveRootFolder)
@@ -63,9 +63,16 @@ func main() {
 		}
 
 		receiptRepo := db.NewReceiptRepo(store)
-		aiProvider := receipt.NewNineRouterProvider(cfg.AIBaseURL, cfg.AIModel, cfg.AIAPIKey, nil)
+		aiProvider, err = receipt.OpenAISettings(cfg.UploadDir, cfg.DBSchema, cfg.JWTSecret)
+		if err != nil {
+			if aiProvider == nil {
+				log.Fatalf("load receipt AI settings: %v", err)
+			}
+			log.Printf("receipt AI unavailable: %v", err)
+		}
 		receiptWorker := receipt.NewWorker(receiptRepo, localStore, driveSyncer, aiProvider)
 		retentionSyncer := storage.NewRetentionSyncer(receiptRepo, localStore, driveSyncer, cfg.HotRetentionDays)
+		ledgerSvc = ledger.NewService(db.NewLedgerRepo(store), ledger.WithReceiptStorage(localStore, retentionSyncer.NotifyCleanup))
 		receiptSvc = receipt.NewService(receiptRepo, localStore, driveSyncer,
 			receipt.WithWorkerNotifier(receiptWorker.Notify), receipt.WithCleanupNotifier(retentionSyncer.NotifyCleanup))
 
@@ -93,6 +100,7 @@ func main() {
 		Auth:     authSvc,
 		Ledger:   ledgerSvc,
 		Receipts: receiptSvc,
+		AI:       aiProvider,
 	})
 
 	srv := &http.Server{

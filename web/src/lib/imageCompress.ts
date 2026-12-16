@@ -175,3 +175,19 @@ export async function compressReceiptImage(file: File): Promise<CompressedReceip
     decoded.cleanup();
   }
 }
+
+export const MAX_RECEIPT_IMAGES = 5;
+
+export async function compressReceiptImages(files: File[]) {
+  if (files.length > MAX_RECEIPT_IMAGES) throw new Error('Mỗi giao dịch tối đa 5 ảnh.');
+  const images: CompressedReceiptImage[] = [];
+  let compressedBytes = 0;
+  // Decode one bitmap at a time on mobile.
+  for (const file of files) {
+    const image = await compressReceiptImage(file);
+    compressedBytes += image.compressedBytes;
+    if (compressedBytes > HARD_MAX_BYTES) throw new Error('Tổng dung lượng sau nén vượt quá 10 MB. Hãy chọn ít ảnh hơn.');
+    images.push(image);
+  }
+  return images;
+}

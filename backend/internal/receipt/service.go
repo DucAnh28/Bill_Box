@@ -25,8 +25,9 @@ const (
 
 // UploadResult bundles the newly persisted Attachment and queued ReceiptJob.
 type UploadResult struct {
-	Attachment domain.Attachment `json:"attachment"`
-	Job        domain.ReceiptJob `json:"job"`
+	Attachments []domain.Attachment `json:"attachments"`
+	Attachment  domain.Attachment   `json:"attachment"`
+	Job         domain.ReceiptJob   `json:"job"`
 }
 
 // ResolvedAttachmentFile provides a streamable reader and metadata for an owner-verified attachment.
@@ -37,14 +38,16 @@ type ResolvedAttachmentFile struct {
 	Size       int64
 }
 
-// ClaimedJob pairs an atomically claimed pending job with its Attachment record.
+// ClaimedJob contains all images in upload order.
 type ClaimedJob struct {
-	Job        domain.ReceiptJob
-	Attachment domain.Attachment
+	Job         domain.ReceiptJob
+	Attachments []domain.Attachment
 }
 
 // DraftTransactionInput holds validated AI-extracted fields used to create a draft_ai transaction.
 type DraftTransactionInput struct {
+	SplitCount             int
+	ReceiptTotalVND        *int64
 	CategoryID             *uuid.UUID
 	Type                   domain.TransactionType
 	AmountVND              int64
@@ -60,17 +63,17 @@ type DraftTransactionInput struct {
 // Repository defines database operations for attachments and receipt jobs.
 // Every user-facing operation accepts userID domain.UserID immediately after ctx (Rule 1).
 type Repository interface {
-	CreateAttachmentAndJob(ctx context.Context, userID domain.UserID, att domain.Attachment, job domain.ReceiptJob) (domain.Attachment, domain.ReceiptJob, error)
+	CreateAttachmentsAndJob(ctx context.Context, userID domain.UserID, atts []domain.Attachment, job domain.ReceiptJob) ([]domain.Attachment, domain.ReceiptJob, error)
 	ListReceiptJobs(ctx context.Context, userID domain.UserID, limit int) ([]domain.ReceiptJob, error)
 	GetReceiptJob(ctx context.Context, userID domain.UserID, jobID uuid.UUID) (domain.ReceiptJob, error)
 	ClearFailedJobs(ctx context.Context, userID domain.UserID) (int64, error)
-	RetryReceiptJob(ctx context.Context, userID domain.UserID, jobID uuid.UUID, maxAttempts int) (domain.ReceiptJob, error)
+	RetryReceiptJob(ctx context.Context, userID domain.UserID, jobID uuid.UUID, maxAttempts int, destination string) (domain.ReceiptJob, error)
 	GetAttachment(ctx context.Context, userID domain.UserID, attachmentID uuid.UUID) (domain.Attachment, error)
 	ListUserCategories(ctx context.Context, userID domain.UserID) ([]domain.Category, error)
 	FindCounterpartyRule(ctx context.Context, userID domain.UserID, txType domain.TransactionType, bank, account string) (domain.CounterpartyRule, bool, error)
 
 	// Background worker queue methods (never exposed directly to HTTP callers):
-	ClaimNextPendingJob(ctx context.Context, maxAttempts int) (ClaimedJob, bool, error)
+	ClaimNextPendingJob(ctx context.Context, maxAttempts int, destination string) (ClaimedJob, bool, error)
 	CompleteJobWithDraftTransaction(ctx context.Context, userID domain.UserID, jobID uuid.UUID, txInput DraftTransactionInput, aiRawJSON json.RawMessage) (domain.Transaction, domain.ReceiptJob, error)
 	FailReceiptJob(ctx context.Context, userID domain.UserID, jobID uuid.UUID, errMsg string, aiRawJSON json.RawMessage) (domain.ReceiptJob, error)
 }
@@ -124,62 +127,36 @@ func NewService(repo Repository, local *storage.LocalFileStore, drive storage.Dr
 	return s
 }
 
-// UploadReceipt validates file size and magic bytes, saves the image atomically under UPLOAD_DIR,
-// and inserts both the Attachment (hot_local) and ReceiptJob (pending) in a single DB transaction.
-// If the database insert fails, the saved local file is cleaned up immediately.
-func (s *Service) UploadReceipt(
-	ctx context.Context,
-	userID domain.UserID,
-	_ string, // client filename is untrusted; extension is derived from magic bytes
-	_ string, // client Content-Type is untrusted; MIME type is derived from magic bytes
-	rawBytes []byte,
-) (UploadResult, error) {
+// UploadReceipt persists one ordered group of pages and one queued job.
+// Roll back all local files if any page or the database write fails.
+func (s *Service) UploadReceipt(ctx context.Context, userID domain.UserID, pages [][]byte, splitCount int, destination string) (UploadResult, error) {
 	if userID == uuid.Nil {
 		return UploadResult{}, fmt.Errorf("%w: authenticated user id is required", domain.ErrUnauthorized)
 	}
 	if s.local == nil || s.repo == nil {
 		return UploadResult{}, fmt.Errorf("%w: receipt storage is unavailable", domain.ErrAttachmentUnavailable)
 	}
-
-	attachmentID := uuid.New()
-	jobID := uuid.New()
-
-	stored, err := s.local.Save(userID, attachmentID, rawBytes)
-	if err != nil {
-		return UploadResult{}, err
+	if splitCount < 1 || splitCount > domain.MaxSplitCount {
+		return UploadResult{}, fmt.Errorf("%w: invalid page or participant count", domain.ErrInvalidInput)
 	}
 
-	att := domain.Attachment{
-		ID:           attachmentID,
-		UserID:       userID,
-		StorageState: domain.AttachmentStorageHotLocal,
-		LocalRelPath: stored.RelPath,
-		MimeType:     stored.MimeType,
-		ByteSize:     stored.ByteSize,
-		SHA256:       stored.SHA256,
+	atts, err := s.local.SaveReceiptImages(userID, pages)
+	if err != nil {
+		return UploadResult{}, err
 	}
 	job := domain.ReceiptJob{
-		ID:           jobID,
-		UserID:       userID,
-		AttachmentID: attachmentID,
-		Status:       domain.ReceiptJobStatusPending,
-		Attempts:     0,
+		ID: uuid.New(), UserID: userID, AttachmentID: atts[0].ID,
+		Status: domain.ReceiptJobStatusPending, SplitCount: splitCount, AIDestination: destination,
 	}
-
-	createdAtt, createdJob, err := s.repo.CreateAttachmentAndJob(ctx, userID, att, job)
+	created, queued, err := s.repo.CreateAttachmentsAndJob(ctx, userID, atts, job)
 	if err != nil {
-		_ = s.local.Delete(stored.RelPath)
+		s.local.DiscardReceiptImages(atts)
 		return UploadResult{}, err
 	}
-
 	if s.notifyWorker != nil {
 		s.notifyWorker()
 	}
-
-	return UploadResult{
-		Attachment: createdAtt,
-		Job:        createdJob,
-	}, nil
+	return UploadResult{Attachment: created[0], Attachments: created, Job: queued}, nil
 }
 
 // ListJobs returns recent receipt jobs belonging exclusively to userID.
@@ -214,8 +191,8 @@ func (s *Service) GetJob(ctx context.Context, userID domain.UserID, jobID uuid.U
 }
 
 // RetryJob re-queues a failed receipt job owned by userID back to pending when attempts < maxAttempts.
-func (s *Service) RetryJob(ctx context.Context, userID domain.UserID, jobID uuid.UUID) (domain.ReceiptJob, error) {
-	job, err := s.repo.RetryReceiptJob(ctx, userID, jobID, s.maxAttempts)
+func (s *Service) RetryJob(ctx context.Context, userID domain.UserID, jobID uuid.UUID, destination string) (domain.ReceiptJob, error) {
+	job, err := s.repo.RetryReceiptJob(ctx, userID, jobID, s.maxAttempts, destination)
 	if err != nil {
 		return domain.ReceiptJob{}, err
 	}

@@ -14,7 +14,11 @@ const manualHistory = `
 	       lower(normalize(btrim(merchant_or_counterparty))) AS merchant_key
 	FROM transactions
 	WHERE user_id = $1 AND type = $2 AND status = 'confirmed'
-	  AND attachment_id IS NULL AND suggestion_source = ''
+	  AND suggestion_source = ''
+	  AND NOT EXISTS (
+	      SELECT 1 FROM receipt_jobs j
+	      WHERE j.user_id=$1 AND j.attachment_id=transactions.attachment_id
+	  )
 	  AND counterparty_bank = '' AND counterparty_account = ''
 	  AND btrim(merchant_or_counterparty) <> ''
 	  AND NOT (type = 'income' AND note = 'Lãi tiền gửi')`

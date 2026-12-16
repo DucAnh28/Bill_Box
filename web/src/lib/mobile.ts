@@ -22,10 +22,7 @@ export interface SaveDailyReminderResult {
 }
 
 interface ShareIntentPayload {
-  hasFile?: boolean;
-  base64?: string;
-  mimeType?: string;
-  fileName?: string;
+  files?: { base64: string; mimeType: string; fileName: string }[];
   error?: string;
 }
 
@@ -104,7 +101,7 @@ function dataUrlToFile(dataUrl: string, fallbackFormat = 'jpeg'): File {
  * and warm-start onNewIntent events). Safely returns a no-op cleanup on regular Web.
  */
 export function registerShareIntentListener(
-  onFile: (file: File) => void,
+  onFiles: (files: File[]) => void,
   onError?: (message: string) => void,
 ): () => void {
   if (!isNativeAndroid()) {
@@ -120,14 +117,9 @@ export function registerShareIntentListener(
       onError?.(payload.error);
       return;
     }
-    if (!payload.hasFile || !payload.base64) return;
+    if (!payload.files?.length) return;
     try {
-      const file = decodeBase64ToFile(
-        payload.base64,
-        payload.mimeType || 'image/jpeg',
-        payload.fileName || 'shared-receipt.jpg',
-      );
-      onFile(file);
+      onFiles(payload.files.map(file => decodeBase64ToFile(file.base64, file.mimeType, file.fileName)));
     } catch {
       onError?.('Không thể giải mã ảnh biên lai được chia sẻ.');
     }
@@ -139,16 +131,11 @@ export function registerShareIntentListener(
         void handle.remove();
       } else {
         listenerHandle = handle;
+        return ShareIntent.getPendingShare().then(handlePayload);
       }
     })
     .catch(() => {
       // Ignore if plugin is unavailable in non-native preview environments.
-    });
-
-  void ShareIntent.getPendingShare()
-    .then(handlePayload)
-    .catch(() => {
-      // Ignore transient startup read failures.
     });
 
   return () => {

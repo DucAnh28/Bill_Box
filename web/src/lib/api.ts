@@ -168,6 +168,8 @@ function mapFriendlyError(status: number, code: string, rawMessage?: string): st
       return 'Tác vụ AI này không ở trạng thái cho phép thử lại (hoặc đã đạt 3 lần thử).';
     case 'attachment_unavailable':
       return 'Tạm thời chưa tải được ảnh biên lai từ bộ nhớ lưu trữ.';
+    case 'ai_unconfigured':
+      return 'Quản trị viên cần thiết lập AI đọc hóa đơn trong Cài đặt.';
     case 'receipts_unavailable':
       return 'Dịch vụ đọc hóa đơn AI chưa được bật hoặc chưa sẵn sàng trên máy chủ.';
     case 'invalid_request':
@@ -248,7 +250,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     Accept: 'application/json',
   };
 
-  if (body !== undefined) {
+  if (body !== undefined && !(body instanceof FormData)) {
     headers['Content-Type'] = 'application/json';
   }
 
@@ -264,7 +266,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     res = await fetch(resolveApiUrl(path), {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body instanceof FormData ? body : JSON.stringify(body),
       signal,
     });
   } catch (err) {
@@ -431,14 +433,16 @@ export interface CreateTransactionPayload {
   status?: TransactionStatus;
 }
 
-export function createTransaction(payload: CreateTransactionPayload): Promise<TransactionResponse> {
+export function createTransaction(payload: CreateTransactionPayload, images?: ReceiptImage[]): Promise<TransactionResponse> {
   return request<TransactionResponse>('/api/v1/transactions', {
     method: 'POST',
-    body: payload,
+    body: transactionBody(payload, images),
   });
 }
 
 export interface UpdateTransactionPayload {
+  splitCount?: number;
+  receiptTotalVnd?: number;
   type?: TransactionType;
   amountVnd?: number;
   categoryId?: string | null;
@@ -466,10 +470,11 @@ export function lookupCounterpartyRule(
 export function updateTransaction(
   id: string,
   payload: UpdateTransactionPayload,
+  images?: ReceiptImage[],
 ): Promise<TransactionResponse> {
   return request<TransactionResponse>(`/api/v1/transactions/${encodeURIComponent(id)}`, {
     method: 'PATCH',
-    body: payload,
+    body: transactionBody(payload, images),
   });
 }
 
@@ -527,47 +532,44 @@ export function adminUpdateUser(
 
 /* ---------- Receipts AI & Attachments APIs (Phase 3) ---------- */
 
-export async function uploadReceipt(
-  file: Blob | File,
-  filename?: string,
-): Promise<UploadReceiptResponse> {
-  const formData = new FormData();
-  const resolvedFilename =
-    filename?.trim() || (file instanceof File && file.name.trim() ? file.name.trim() : 'receipt.webp');
-  formData.append('file', file, resolvedFilename);
+export interface AISettings {
+  baseUrl: string;
+  model: string;
+  hasApiKey: boolean;
+}
 
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-  };
-  const token = getStoredToken();
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+export function getAISettings(signal?: AbortSignal) {
+  return request<AISettings>('/api/v1/settings/ai', { signal });
+}
+
+export function saveAISettings(body: { baseUrl: string; model: string; apiKey?: string }) {
+  return request<AISettings>('/api/v1/settings/ai', { method: 'PATCH', body });
+}
+
+type ReceiptImage = { blob: Blob; filename: string };
+
+function receiptForm(images: ReceiptImage[]) {
+  const form = new FormData();
+  for (const image of images) form.append('file', image.blob, image.filename);
+  return form;
+}
+
+function transactionBody(payload: UpdateTransactionPayload, images?: ReceiptImage[]) {
+  if (!images?.length) return payload;
+  const form = receiptForm(images);
+  form.append('transaction', JSON.stringify(payload));
+  return form;
+}
+
+export function uploadReceipt(images: ReceiptImage[], splitCount: number, destination?: string) {
+  const body = receiptForm(images);
+  if (destination) {
+    body.append('aiDestination', destination);
+    body.append('splitCount', String(splitCount));
+  } else if (images.length > 1 || splitCount > 1) {
+    throw new Error('Cần cập nhật máy chủ BillBox để quét nhiều ảnh hoặc chia đều.');
   }
-
-  let res: Response;
-  try {
-    res = await fetch(resolveApiUrl('/api/v1/receipts/upload'), {
-      method: 'POST',
-      headers,
-      body: formData,
-    });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw err;
-    }
-    throw new ApiError(
-      0,
-      'network_error',
-      'Không kết nối được tới máy chủ BillBox để tải ảnh biên lai.',
-    );
-  }
-
-  const parsedBody = await parseJsonSafe(res);
-  if (!res.ok) {
-    throw buildHttpApiError(res, parsedBody, true);
-  }
-
-  return parsedBody as UploadReceiptResponse;
+  return request<UploadReceiptResponse>('/api/v1/receipts/upload', { method: 'POST', body });
 }
 
 export function listReceiptJobs(limit = 20, signal?: AbortSignal): Promise<ReceiptJobsResponse> {
@@ -583,9 +585,9 @@ export function clearFailedJobs() {
   return request<{ deleted: number }>('/api/v1/receipt-jobs/failed', { method: 'DELETE' });
 }
 
-export function retryReceiptJob(id: string): Promise<ReceiptJobResponse> {
+export function retryReceiptJob(id: string, destination?: string): Promise<ReceiptJobResponse> {
   return request<ReceiptJobResponse>(`/api/v1/receipt-jobs/${encodeURIComponent(id)}/retry`, {
-    method: 'POST',
+    method: 'POST', body: destination ? { aiDestination: destination } : undefined,
   });
 }
 

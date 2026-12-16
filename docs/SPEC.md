@@ -11,7 +11,7 @@ Tracking personal income and expenses across Vietnamese bank transfers (VietQR, 
 
 **BillBox** is a self-hosted personal expense tracker engineered for low resource footprint (~25 MB RAM pure-Go single binary), zero-peek privacy, and 1-tap AI receipt capture:
 - **Zero-Peek Multi-User Privacy:** Every member logs in via email invite and sees strictly their own categories, transactions, receipts, and charts. Even `admin` accounts cannot read another member's financial data.
-- **1-Tap AI Capture:** Users share a bank transfer screenshot directly from Android (or snap a paper receipt), the client compresses it to lightweight WebP before upload, and an async worker sends it through local `9router` to create a `draft_ai` transaction ready for 1-tap confirmation.
+- **1-Tap AI Capture:** Users share a bank transfer screenshot directly from Android (or snap a paper receipt), the client compresses it to lightweight WebP before upload, and an async worker sends it to the configured vision model to create a `draft_ai` transaction ready for 1-tap confirmation.
 - **Hybrid 90-Day Hot Cache + Cold Drive Storage:** Recent receipts load instantly from HomeServer NVMe (`hot_local`/`synced`), sync in the background to Google Drive via `gog drive`, and purge local copies after `HOT_RETENTION_DAYS` (`cold_drive_only`) with transparent on-demand reload.
 - **Client-Side Habit Support:** Local Android daily reminder notifications keep the logging habit alive without Firebase/FCM backend complexity.
 
@@ -197,7 +197,10 @@ Requires `role == "admin"`. Never touches `categories`, `transactions`, `attachm
 - **`GET /api/v1/dashboard/summary`** — Optional query `?month=YYYY-MM` (Asia/Ho_Chi_Minh). Returns confirmed integer-VND totals (`confirmedIncomeVnd`, `confirmedExpenseVnd`, `netCashflowVnd`), separate `draftCount`/`draftTotalVnd`, zero-filled 6-month `cashflow6m`, and `expenseByCategory` for the caller.
 
 ### 5.6. Receipts & Attachments (Phase 3 — User-Scoped)
-- **`POST /api/v1/receipts/upload`** — `multipart/form-data` with compressed WebP image (`file`). Stores under `UPLOAD_DIR`, inserts `attachments` (`hot_local`) + `receipt_jobs` (`pending`), returns `202 Accepted` with `{ "attachment": ..., "job": ... }`.
+- **`POST /api/v1/receipts/upload`** — Repeat the multipart `file` field for 1–5 ordered WebP, JPEG or PNG images, up to 10 MiB per request. The optional `splitCount` defaults to 1. One upload creates one job. The `202` response includes `attachment` for the first page, `attachments` for the full group and `job`.
+- **`POST /api/v1/transactions`** and **`PATCH /api/v1/transactions/{id}`** also accept multipart requests with the original JSON in `transaction` and repeated `file` fields. These writes append images without AI and enforce five images per transaction. Responses include the first `attachmentId` and ordered `attachmentIds`.
+- For a shared expense, PATCH with `receiptTotalVnd` and `splitCount` (2–1000 people including the owner). The backend derives `amountVnd` as the personal share rounded up to the next whole đồng. Each person must have at least 1 ₫. To pay alone, send `splitCount: 1` and `amountVnd` without a receipt total. Income is always recorded in full.
+- **`GET /api/v1/receipt-jobs`** includes `aiConfigured` and, when enabled, `aiDestination` with the origin, model and a digest of the destination. The client automatically includes the current ID as the multipart `aiDestination` field on upload or as the JSON `aiDestination` property on retry. A stale destination returns `409 ai_changed`. The worker never forwards a queued job to a different destination. Upload and retry return `503 ai_unconfigured` until the administrator configures AI.
 - **`GET /api/v1/receipt-jobs/{id}`** — Returns job status (`pending` | `processing` | `succeeded` | `failed`), linked `transactionId`, and error info if caller owns the job.
 - **`GET /api/v1/attachments/{id}/file`** — Verifies ownership (`user_id == caller`). Streams file from local NVMe if `hot_local`/`synced`, or fetches transparently via `DriveSyncer` if `cold_drive_only`.
 
@@ -205,7 +208,9 @@ Requires `role == "admin"`. Never touches `categories`, `transactions`, `attachm
 
 ## 6. AI Extraction JSON Contract
 
-The async receipt worker calls `AI_BASE_URL` (`9router`, OpenAI-compatible Chat Completions with vision) using `AI_MODEL` (`gemini/gemini-3.5-flash-lite`) and requires strict JSON output matching:
+Administrators use **Cài đặt → AI đọc hóa đơn**. `GET /api/v1/settings/ai` returns `baseUrl`, `model` and `hasApiKey`. PATCH takes `baseUrl`, `model` and an optional `apiKey`. Omit the key to keep it or send an empty string to clear it. Changing the address requires replacing or clearing an existing key. External gateways require HTTPS. Settings apply to all accounts on the server.
+
+The worker sends all selected images in one OpenAI-compatible Chat Completions request. The model returns the full transaction amount before splitting. Expected extraction format follows.
 
 ```json
 {
@@ -237,6 +242,6 @@ BillBox is structured around explicit seams so automated tests remain fast, dete
 1. **Schema-Isolated DB Seam (`internal/db`):** Integration tests connect to `DB_SCHEMA=billbox_test` (or a unique per-run test schema validated by `config.ValidateSchemaName`), guaranteeing zero touch on `billbox_prod`.
 2. **HTTP Router, Auth & Tenant Isolation Seam (`internal/httpapi`):** Handlers are mounted on an injectable `http.Handler` tested in-process via `net/http/httptest`. Cross-tenant tests assert that User B receives `404` when requesting User A's transaction, category, receipt job, or attachment IDs, and that `admin` JWTs cannot access user financial data.
 3. **External Dependency Interfaces (Mockable in Unit Tests):**
-   - `ReceiptAiProvider` — abstracts calls to `9router` (`AI_BASE_URL`) so receipt worker tests run offline with canned JSON and malformed-payload edge cases.
+   - `ReceiptAiProvider` — abstracts calls to the configured vision API so receipt worker tests run offline with canned JSON and malformed-payload edge cases.
    - `DriveSyncer` — abstracts `gog drive` CLI upload/download/purge operations so hybrid storage state transitions (`hot_local` → `synced` → `cold_drive_only`) are tested without touching real Google Drive.
    - `Mailer` — abstracts `gog gmail` primary delivery and SMTP fallback so invite flows verify token hashing and expiry without sending real emails.

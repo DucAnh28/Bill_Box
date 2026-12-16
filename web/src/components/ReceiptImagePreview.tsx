@@ -2,13 +2,32 @@ import { useEffect, useState } from 'react';
 import { ApiError, fetchAttachmentBlob } from '../lib/api';
 import { AlertIcon, CloseIcon, ImageIcon, RefreshIcon, ZoomInIcon } from './Icons';
 
+export function ReceiptGallery({ ids, ...props }: Omit<ReceiptImagePreviewProps, 'attachmentId'> & { ids: string[] }) {
+  const [index, setIndex] = useState(0);
+  const current = ids[index] ?? ids[0];
+  return (
+    <>
+      <ReceiptImagePreview key={current} attachmentId={current} {...props} />
+      {ids.length > 1 && (
+        <div role="group" aria-label="Chọn ảnh biên lai" className="flex flex-wrap justify-center gap-1">
+          {ids.map((id, i) => (
+            <button key={id} type="button" aria-label={`Ảnh ${i + 1} trên ${ids.length}`}
+              className="h-11 w-11 cursor-pointer rounded-full bg-surface-muted font-bold hover:text-accent aria-pressed:bg-sun aria-pressed:text-ink"
+              aria-pressed={current === id} onClick={() => setIndex(i)}>{i + 1}</button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 interface ReceiptImagePreviewProps {
   attachmentId: string;
   compact?: boolean;
   alt?: string;
 }
 
-export function ReceiptImagePreview({
+function ReceiptImagePreview({
   attachmentId,
   compact = false,
   alt = 'Ảnh biên lai đính kèm',

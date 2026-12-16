@@ -39,19 +39,21 @@ func newMemoryReceiptRepo() *memoryReceiptRepo {
 	}
 }
 
-func (r *memoryReceiptRepo) CreateAttachmentAndJob(_ context.Context, userID domain.UserID, att domain.Attachment, job domain.ReceiptJob) (domain.Attachment, domain.ReceiptJob, error) {
+func (r *memoryReceiptRepo) CreateAttachmentsAndJob(_ context.Context, userID domain.UserID, atts []domain.Attachment, job domain.ReceiptJob) ([]domain.Attachment, domain.ReceiptJob, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := time.Now().UTC()
-	att.UserID = userID
-	att.CreatedAt = now
+	for i := range atts {
+		atts[i].UserID = userID
+		atts[i].CreatedAt = now
+		r.attachments[atts[i].ID] = atts[i]
+	}
 	job.UserID = userID
-	job.AttachmentID = att.ID
+	job.AttachmentID = atts[0].ID
 	job.CreatedAt = now
 	job.UpdatedAt = now
-	r.attachments[att.ID] = att
 	r.jobs[job.ID] = job
-	return att, job, nil
+	return atts, job, nil
 }
 
 func (r *memoryReceiptRepo) ListReceiptJobs(_ context.Context, userID domain.UserID, limit int) ([]domain.ReceiptJob, error) {
@@ -93,7 +95,7 @@ func (r *memoryReceiptRepo) ClearFailedJobs(_ context.Context, userID domain.Use
 	return count, nil
 }
 
-func (r *memoryReceiptRepo) RetryReceiptJob(_ context.Context, userID domain.UserID, jobID uuid.UUID, maxAttempts int) (domain.ReceiptJob, error) {
+func (r *memoryReceiptRepo) RetryReceiptJob(_ context.Context, userID domain.UserID, jobID uuid.UUID, maxAttempts int, destination string) (domain.ReceiptJob, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	j, ok := r.jobs[jobID]
@@ -104,6 +106,7 @@ func (r *memoryReceiptRepo) RetryReceiptJob(_ context.Context, userID domain.Use
 		return domain.ReceiptJob{}, domain.ErrReceiptJobNotRetryable
 	}
 	j.Status = domain.ReceiptJobStatusPending
+	j.AIDestination = destination
 	j.ErrorMessage = ""
 	j.UpdatedAt = time.Now().UTC()
 	r.jobs[jobID] = j
@@ -130,16 +133,18 @@ func (r *memoryReceiptRepo) FindCounterpartyRule(_ context.Context, _ domain.Use
 	return domain.CounterpartyRule{}, false, nil
 }
 
-func (r *memoryReceiptRepo) ClaimNextPendingJob(_ context.Context, maxAttempts int) (receipt.ClaimedJob, bool, error) {
+func (r *memoryReceiptRepo) ClaimNextPendingJob(_ context.Context, maxAttempts int, destination string) (receipt.ClaimedJob, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, j := range r.jobs {
 		if j.Status == domain.ReceiptJobStatusPending && j.Attempts < maxAttempts {
 			j.Status = domain.ReceiptJobStatusProcessing
-			j.Attempts++
+			if destination == "" || j.AIDestination == destination {
+				j.Attempts++
+			}
 			j.UpdatedAt = time.Now().UTC()
 			r.jobs[j.ID] = j
-			return receipt.ClaimedJob{Job: j, Attachment: r.attachments[j.AttachmentID]}, true, nil
+			return receipt.ClaimedJob{Job: j, Attachments: []domain.Attachment{r.attachments[j.AttachmentID]}}, true, nil
 		}
 	}
 	return receipt.ClaimedJob{}, false, nil
@@ -219,10 +224,29 @@ func sampleWebPFixture() []byte {
 	return []byte{'R', 'I', 'F', 'F', 0x10, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' ', 0x04, 0x00, 0x00, 0x00}
 }
 
+func testDestination(t *testing.T, h http.Handler, token string) string {
+	t.Helper()
+	if token == "" {
+		return ""
+	}
+	resp := doJSONRequest(t, h, http.MethodGet, "/api/v1/receipt-jobs", token, nil)
+	var list receiptJobsResponse
+	if err := json.Unmarshal(resp.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if list.Destination == nil {
+		return ""
+	}
+	return list.Destination.ID
+}
+
 func doMultipartUpload(t *testing.T, handler http.Handler, token, fieldName, filename, contentType string, content []byte) *httptest.ResponseRecorder {
 	t.Helper()
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
+	if err := mw.WriteField("aiDestination", testDestination(t, handler, token)); err != nil {
+		t.Fatal(err)
+	}
 	if fieldName != "" {
 		hdr := make(textproto.MIMEHeader)
 		hdr.Set("Content-Disposition", `form-data; name="`+fieldName+`"; filename="`+filename+`"`)
@@ -252,6 +276,10 @@ func doMultipartUpload(t *testing.T, handler http.Handler, token, fieldName, fil
 }
 
 func setupPhase3TestHarness(t *testing.T) (http.Handler, *memoryReceiptRepo, *storage.LocalFileStore, *memoryDriveSyncer, string, string, string) {
+	return setupReceipts(t, true)
+}
+
+func setupReceipts(t *testing.T, configured bool) (http.Handler, *memoryReceiptRepo, *storage.LocalFileStore, *memoryDriveSyncer, string, string, string) {
 	t.Helper()
 	ctx := context.Background()
 	authRepo := newMemoryAuthRepo()
@@ -293,7 +321,17 @@ func setupPhase3TestHarness(t *testing.T) (http.Handler, *memoryReceiptRepo, *st
 	drive := &memoryDriveSyncer{blobs: make(map[string][]byte)}
 	receiptSvc := receipt.NewService(receiptRepo, localStore, drive)
 
+	ai, err := receipt.OpenAISettings(t.TempDir(), "billbox_test", "local_test_only")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if configured {
+		if err := ai.Save(receipt.AISettingsInput{BaseURL: "https://vision.example/v1", Model: "test"}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	router := NewRouter(config.Config{DBSchema: "billbox_test"}, Dependencies{
+		AI:       ai,
 		DBHealth: stubDBChecker{connected: true},
 		Auth:     authSvc,
 		Receipts: receiptSvc,
@@ -367,7 +405,7 @@ func TestPhase3ReceiptEndpointsAndZeroPeekMatrix(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /receipt-jobs/{id} expected 200, got %d", rec.Code)
 	}
-	rec = doJSONRequest(t, router, http.MethodPost, "/api/v1/receipt-jobs/"+uploaded.Job.ID.String()+"/retry", userAToken, nil)
+	rec = doJSONRequest(t, router, http.MethodPost, "/api/v1/receipt-jobs/"+uploaded.Job.ID.String()+"/retry", userAToken, map[string]string{"aiDestination": testDestination(t, router, userAToken)})
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("POST /retry on pending job expected 409, got %d", rec.Code)
 	}
@@ -381,7 +419,7 @@ func TestPhase3ReceiptEndpointsAndZeroPeekMatrix(t *testing.T) {
 	repo.jobs[j.ID] = j
 	repo.mu.Unlock()
 
-	rec = doJSONRequest(t, router, http.MethodPost, "/api/v1/receipt-jobs/"+uploaded.Job.ID.String()+"/retry", userAToken, nil)
+	rec = doJSONRequest(t, router, http.MethodPost, "/api/v1/receipt-jobs/"+uploaded.Job.ID.String()+"/retry", userAToken, map[string]string{"aiDestination": testDestination(t, router, userAToken)})
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("POST /retry on failed job expected 202, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -437,7 +475,7 @@ func TestPhase3ReceiptEndpointsAndZeroPeekMatrix(t *testing.T) {
 		if rec := doJSONRequest(t, router, http.MethodGet, "/api/v1/receipt-jobs/"+uploaded.Job.ID.String(), actor.token, nil); rec.Code != http.StatusNotFound {
 			t.Fatalf("%s GET User A receipt job expected 404, got %d", actor.name, rec.Code)
 		}
-		if rec := doJSONRequest(t, router, http.MethodPost, "/api/v1/receipt-jobs/"+uploaded.Job.ID.String()+"/retry", actor.token, nil); rec.Code != http.StatusNotFound {
+		if rec := doJSONRequest(t, router, http.MethodPost, "/api/v1/receipt-jobs/"+uploaded.Job.ID.String()+"/retry", actor.token, map[string]string{"aiDestination": testDestination(t, router, actor.token)}); rec.Code != http.StatusNotFound {
 			t.Fatalf("%s POST retry User A receipt job expected 404, got %d", actor.name, rec.Code)
 		}
 		if rec := doJSONRequest(t, router, http.MethodGet, "/api/v1/attachments/"+uploaded.Attachment.ID.String()+"/file", actor.token, nil); rec.Code != http.StatusNotFound {
@@ -469,5 +507,143 @@ func TestReceiptsUnavailableReturns503WhenUnconfigured(t *testing.T) {
 	})
 	if rec := doJSONRequest(t, router, http.MethodGet, "/api/v1/receipt-jobs", tok, nil); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 when receipt service is nil, got %d", rec.Code)
+	}
+}
+
+func TestReceiptBatchRejectsInvalidPagesAndSplit(t *testing.T) {
+	for _, tc := range []struct {
+		name, split string
+		last        []byte
+		count       int
+		status      int
+	}{
+		{"invalid second page", "2", []byte("invalid"), 2, http.StatusUnsupportedMediaType},
+		{"zero participants", "0", sampleWebPFixture(), 2, http.StatusBadRequest},
+		{"fractional participants", "1.5", sampleWebPFixture(), 2, http.StatusBadRequest},
+		{"oversize group", "2", make([]byte, storage.MaxReceiptBytes), 2, http.StatusRequestEntityTooLarge},
+		{"two pages", "3", sampleWebPFixture(), 2, http.StatusAccepted},
+		{"five pages", "1", sampleWebPFixture(), 5, http.StatusAccepted},
+		{"six pages", "1", sampleWebPFixture(), 6, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, repo, _, _, _, token, _ := setupPhase3TestHarness(t)
+			var buf bytes.Buffer
+			mw := multipart.NewWriter(&buf)
+			if err := mw.WriteField("aiDestination", testDestination(t, h, token)); err != nil {
+				t.Fatal(err)
+			}
+			if err := mw.WriteField("splitCount", tc.split); err != nil {
+				t.Fatal(err)
+			}
+			pages := make([][]byte, tc.count)
+			for i := range pages {
+				pages[i] = sampleWebPFixture()
+			}
+			pages[tc.count-1] = tc.last
+			for _, page := range pages {
+				part, err := mw.CreateFormFile("file", "page.webp")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := part.Write(page); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := mw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/receipts/upload", &buf)
+			req.Header.Set("Content-Type", mw.FormDataContentType())
+			req.Header.Set("Authorization", "Bearer "+token)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.status {
+				t.Errorf("got %d want %d", rec.Code, tc.status)
+			}
+			if tc.status == http.StatusAccepted {
+				if len(repo.jobs) != 1 || len(repo.attachments) != len(pages) {
+					t.Errorf("jobs=%d images=%d", len(repo.jobs), len(repo.attachments))
+				}
+			} else if len(repo.jobs)+len(repo.attachments) != 0 {
+				t.Error("failed upload left records behind")
+			}
+		})
+	}
+}
+
+func TestAISettingsAccessAndSecrets(t *testing.T) {
+	h, _, _, _, admin, member, _ := setupPhase3TestHarness(t)
+	const path = "/api/v1/settings/ai"
+	const key = "secret-example"
+	body := map[string]string{"baseUrl": "https://ai.example/v1", "model": "example/vision", "apiKey": key}
+	for _, method := range []string{http.MethodGet, http.MethodPatch} {
+		for token, want := range map[string]int{"": 401, member: 403, admin: 200} {
+			rec := doJSONRequest(t, h, method, path, token, body)
+			if rec.Code != want || bytes.Contains(rec.Body.Bytes(), []byte(key)) {
+				t.Errorf("unsafe settings response %s, status %d, want %d", method, rec.Code, want)
+			}
+		}
+	}
+	rec := doJSONRequest(t, h, "GET", path, admin, nil)
+	var result receipt.AISettings
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || !result.HasAPIKey || result.Model != "example/vision" || bytes.Contains(rec.Body.Bytes(), []byte(key)) {
+		t.Error("expected saved model and key indicator only")
+	}
+}
+
+func TestMissingAIConfigurationPreservesAttemptsAndFiles(t *testing.T) {
+	h, repo, _, _, admin, member, _ := setupReceipts(t, false)
+	list := doJSONRequest(t, h, "GET", "/api/v1/receipt-jobs", member, nil)
+	if list.Code != 200 || !bytes.Contains(list.Body.Bytes(), []byte(`"aiConfigured":false`)) {
+		t.Fatal("missing setup indicator")
+	}
+	upload := func() int {
+		return doMultipartUpload(t, h, member, "file", "receipt.webp", "image/webp", sampleWebPFixture()).Code
+	}
+	if upload() != 503 || len(repo.jobs) != 0 || len(repo.attachments) != 0 {
+		t.Fatal("must not consume an attempt before setup")
+	}
+	rec := doJSONRequest(t, h, "PATCH", "/api/v1/settings/ai", admin, map[string]string{"baseUrl": "https://example.test/v1", "model": "test"})
+	if rec.Code != 200 || upload() != 202 || len(repo.jobs) != 1 {
+		t.Fatal("configured server must accept immediately")
+	}
+}
+
+func TestStaleAIDestinationBlocksUploadAndRetry(t *testing.T) {
+	h, repo, _, _, admin, owner, _ := setupPhase3TestHarness(t)
+	previous := testDestination(t, h, owner)
+	if previous == "" {
+		t.Fatal("missing AI destination")
+	}
+	rec := doJSONRequest(t, h, "PATCH", "/api/v1/settings/ai", admin, map[string]string{"baseUrl": "https://changed.example/v1", "model": "changed"})
+	if rec.Code != 200 {
+		t.Fatal(rec.Code)
+	}
+	var buf bytes.Buffer
+	form := multipart.NewWriter(&buf)
+	if err := form.WriteField("aiDestination", previous); err != nil {
+		t.Fatal(err)
+	}
+	page, err := form.CreateFormFile("file", "receipt.webp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := page.Write(sampleWebPFixture()); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/receipts/upload", &buf)
+	r.Header.Set("Content-Type", form.FormDataContentType())
+	r.Header.Set("Authorization", "Bearer "+owner)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	if rec.Code != 409 || len(repo.jobs) != 0 || len(repo.attachments) != 0 {
+		t.Fatalf("stale upload status %d", rec.Code)
+	}
+	retry := doJSONRequest(t, h, "POST", "/api/v1/receipt-jobs/"+uuid.NewString()+"/retry", owner, map[string]string{"aiDestination": previous})
+	if retry.Code != 409 || !bytes.Contains(retry.Body.Bytes(), []byte("ai_changed")) {
+		t.Fatalf("retry status %d", retry.Code)
 	}
 }

@@ -23,10 +23,13 @@ import (
 )
 
 type stubReceiptAI struct {
+	images   []receipt.Image
+	amount   int64
 	failOnce bool
 }
 
-func (s *stubReceiptAI) Extract(_ context.Context, _ []byte, _ string, _ []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error) {
+func (s *stubReceiptAI) Extract(_ context.Context, images []receipt.Image, _ []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error) {
+	s.images = images
 	if s.failOnce {
 		s.failOnce = false
 		return domain.ReceiptExtractionResult{}, nil, domain.ErrAIExtractionFailed
@@ -39,6 +42,9 @@ func (s *stubReceiptAI) Extract(_ context.Context, _ []byte, _ string, _ []domai
 		OccurredAt:             "2026-12-10T08:00:00+07:00",
 		Note:                   "Ăn sáng",
 		Confidence:             0.95,
+	}
+	if s.amount != 0 {
+		res.AmountVND = s.amount
 	}
 	raw, _ := json.Marshal(res)
 	return res, json.RawMessage(raw), nil
@@ -134,7 +140,7 @@ func TestReceiptRepoPostgreSQLIntegration(t *testing.T) {
 
 	// 1. Upload valid WebP receipt for User A.
 	webpPayload := []byte{'R', 'I', 'F', 'F', 0x10, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' ', 0x04, 0x00, 0x00, 0x00}
-	uploaded, err := receiptSvc.UploadReceipt(ctx, userA.ID, "pho.webp", "image/webp", webpPayload)
+	uploaded, err := receiptSvc.UploadReceipt(ctx, userA.ID, [][]byte{webpPayload}, 1, "test")
 	if err != nil {
 		t.Fatalf("UploadReceipt: %v", err)
 	}
@@ -146,7 +152,7 @@ func TestReceiptRepoPostgreSQLIntegration(t *testing.T) {
 	if _, err := receiptSvc.GetJob(ctx, userB.ID, uploaded.Job.ID); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound for cross-tenant GetJob, got %v", err)
 	}
-	if _, err := receiptSvc.RetryJob(ctx, userB.ID, uploaded.Job.ID); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := receiptSvc.RetryJob(ctx, userB.ID, uploaded.Job.ID, "test"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound for cross-tenant RetryJob, got %v", err)
 	}
 	if _, err := receiptSvc.ResolveAttachmentFile(ctx, userB.ID, uploaded.Attachment.ID); !errors.Is(err, domain.ErrNotFound) {
@@ -190,7 +196,7 @@ func TestReceiptRepoPostgreSQLIntegration(t *testing.T) {
 	if n, err := receiptSvc.ClearFailedJobs(ctx, userB.ID); err != nil || n != 0 {
 		t.Fatalf("clearing another owner's failures: %d, %v", n, err)
 	}
-	retriedJob, err := receiptSvc.RetryJob(ctx, userA.ID, uploaded.Job.ID)
+	retriedJob, err := receiptSvc.RetryJob(ctx, userA.ID, uploaded.Job.ID, "test")
 	if err != nil || retriedJob.Status != domain.ReceiptJobStatusPending || retriedJob.ErrorMessage != "" {
 		t.Fatalf("expected retried pending job, got %+v err=%v", retriedJob, err)
 	}
@@ -280,10 +286,205 @@ func TestReceiptRepoPostgreSQLIntegration(t *testing.T) {
 		t.Fatalf("cold reload payload mismatch: len=%d readErr=%v closeErr=%v", len(gotBytes), readErr, closeErr)
 	}
 
+	t.Run("one expense from five ordered images survives retry, edit and confirmation", func(t *testing.T) {
+		pages := make([][]byte, 5)
+		for i := range pages {
+			pages[i] = append(bytes.Clone(webpPayload), byte(i))
+		}
+		up, err := receiptSvc.UploadReceipt(ctx, userA.ID, pages, 3, "test")
+		if err != nil || len(up.Attachments) != 5 || up.Job.SplitCount != 3 {
+			t.Fatal("upload", err)
+		}
+		aiStub.failOnce = true
+		aiStub.amount = 100000
+		for _, want := range []domain.ReceiptJobStatus{domain.ReceiptJobStatusFailed, domain.ReceiptJobStatusSucceeded} {
+			if ok, err := worker.ProcessNext(ctx); err != nil || !ok {
+				t.Fatal("worker", err)
+			}
+			got, err := receiptSvc.GetJob(ctx, userA.ID, up.Job.ID)
+			if err != nil || got.Status != want || len(aiStub.images) != 5 {
+				t.Fatal("status", got.Status, got.ErrorMessage, err)
+			}
+			if want == domain.ReceiptJobStatusFailed {
+				if _, err := receiptSvc.RetryJob(ctx, userA.ID, got.ID, "test"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			up.Job = got
+		}
+		if up.Job.TransactionID == nil {
+			t.Fatal("missing draft")
+		}
+		draft, err := ledgerRepo.GetTransaction(ctx, userA.ID, *up.Job.TransactionID)
+		if err != nil || draft.AmountVND != 33334 || draft.SplitCount != 3 || draft.ReceiptTotalVND == nil || *draft.ReceiptTotalVND != 100000 || len(draft.AttachmentIDs) != 5 {
+			t.Fatalf("unexpected split draft %+v, %v", draft, err)
+		}
+		for i, a := range up.Attachments {
+			if draft.AttachmentIDs[i] != a.ID.String() || !bytes.Equal(aiStub.images[i].Bytes, pages[i]) {
+				t.Error("image order", i)
+			}
+			if _, err := receiptSvc.ResolveAttachmentFile(ctx, userB.ID, a.ID); !errors.Is(err, domain.ErrNotFound) {
+				t.Error("owner isolation", err)
+			}
+		}
+		svc := ledger.NewService(ledgerRepo)
+		summary, err := svc.GetDashboardSummary(ctx, userA.ID, "2026-12")
+		if err != nil || summary.ConfirmedExpenseVND != 0 {
+			t.Fatal("draft counted as confirmed", err)
+		}
+		status := domain.TransactionStatusConfirmed
+		people, total, wrong := 3, int64(100000), int64(100000)
+		change := ledger.UpdateTransactionInput{Status: &status, SplitCount: &people, ReceiptTotalVND: &total, AmountVND: &wrong}
+		if _, err := svc.UpdateTransaction(ctx, userA.ID, draft.ID, change); !errors.Is(err, domain.ErrInvalidInput) {
+			t.Fatal("accepted total as share", err)
+		}
+		change.AmountVND = nil
+		if _, err := svc.UpdateTransaction(ctx, userB.ID, draft.ID, change); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatal("cross tenant patch", err)
+		}
+		saved, err := svc.UpdateTransaction(ctx, userA.ID, draft.ID, change)
+		if err != nil || saved.AmountVND != 33334 || len(saved.AttachmentIDs) != 5 {
+			t.Fatal("confirm", err)
+		}
+		summary, err = svc.GetDashboardSummary(ctx, userA.ID, "2026-12")
+		if err != nil || summary.ConfirmedExpenseVND != 33334 {
+			t.Fatalf("wrong summary %+v %v", summary, err)
+		}
+		people = 1
+		saved, err = svc.UpdateTransaction(ctx, userA.ID, draft.ID, ledger.UpdateTransactionInput{AmountVND: &total, SplitCount: &people})
+		if err != nil || saved.AmountVND != 100000 || saved.SplitCount != 1 || saved.ReceiptTotalVND != nil {
+			t.Fatal("restore original total", err)
+		}
+		other, err := receiptSvc.UploadReceipt(ctx, userA.ID, pages, 1, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := receiptRepo.FailReceiptJob(ctx, userA.ID, other.Job.ID, "test", nil); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := receiptSvc.ClearFailedJobs(ctx, userA.ID); err != nil || n != 1 {
+			t.Fatal("clear failed batch", n, err)
+		}
+		for i, a := range other.Attachments {
+			if _, err := receiptRepo.GetAttachment(ctx, userA.ID, a.ID); !errors.Is(err, domain.ErrNotFound) {
+				t.Error("failed image retained", i, err)
+			}
+			if _, err := receiptRepo.GetAttachment(ctx, userA.ID, up.Attachments[i].ID); err != nil {
+				t.Error("confirmed image lost", i, err)
+			}
+		}
+	})
+
+	t.Run("changed destination does not consume last attempt", func(t *testing.T) {
+		ai, err := receipt.OpenAISettings(t.TempDir(), "test", "temporary")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ai.Save(receipt.AISettingsInput{BaseURL: "https://example.invalid/v1", Model: "new"}); err != nil {
+			t.Fatal(err)
+		}
+		up, err := receiptSvc.UploadReceipt(ctx, userA.ID, [][]byte{webpPayload}, 1, "old")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Pool.Exec(ctx, `UPDATE receipt_jobs SET attempts=2 WHERE user_id=$1 AND id=$2`, userA.ID, up.Job.ID); err != nil {
+			t.Fatal(err)
+		}
+		blocked := receipt.NewWorker(receiptRepo, localStore, drive, ai)
+		if ok, err := blocked.ProcessNext(ctx); err != nil || !ok {
+			t.Fatal(err)
+		}
+		job, err := receiptSvc.GetJob(ctx, userA.ID, up.Job.ID)
+		if err != nil || job.Attempts != 2 || job.Status != domain.ReceiptJobStatusFailed {
+			t.Fatal("changed target consumed attempt", err)
+		}
+		if job, err = receiptSvc.RetryJob(ctx, userA.ID, job.ID, ai.Destination().ID); err != nil || job.AIDestination != ai.Destination().ID {
+			t.Fatal("retry did not update destination", err)
+		}
+		if _, err := receiptRepo.FailReceiptJob(ctx, userA.ID, up.Job.ID, "test", nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := receiptSvc.ClearFailedJobs(ctx, userA.ID); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("manual photos append atomically up to five without AI", func(t *testing.T) {
+		manual := ledger.NewService(ledgerRepo, ledger.WithReceiptStorage(localStore, nil))
+		before, err := receiptSvc.ListJobs(ctx, userA.ID, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		input := ledger.CreateTransactionInput{MerchantOrCounterparty: "Bữa trưa", Type: domain.TransactionTypeExpense, AmountVND: 25000, OccurredAt: time.Now(), Pages: [][]byte{webpPayload, webpPayload}}
+		tx, err := manual.CreateTransaction(ctx, userA.ID, input)
+		if err != nil || len(tx.AttachmentIDs) != 2 || tx.AttachmentID == nil || tx.AttachmentIDs[0] != tx.AttachmentID.String() {
+			t.Fatalf("create %+v, %v", tx, err)
+		}
+		if err := manual.SetTransactionPin(ctx, userA.ID, "expense", "Bữa trưa", true); err != nil {
+			t.Error("pin manual with photos", err)
+		}
+		permitted := ledger.UpdateTransactionInput{Pages: input.Pages}
+		if _, err := manual.UpdateTransaction(ctx, userB.ID, tx.ID, permitted); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("cross tenant append: %v", err)
+		}
+		four, err := manual.UpdateTransaction(ctx, userA.ID, tx.ID, permitted)
+		if err != nil || len(four.AttachmentIDs) != 4 || four.AttachmentIDs[1] != tx.AttachmentIDs[1] {
+			t.Fatalf("append %+v %v", four, err)
+		}
+		bad := int64(5000)
+		if _, err := manual.UpdateTransaction(ctx, userA.ID, tx.ID, ledger.UpdateTransactionInput{
+			Pages: [][]byte{[]byte("invalid")}, AmountVND: &bad,
+		}); !errors.Is(err, domain.ErrUnsupportedMediaType) {
+			t.Fatal("invalid page", err)
+		}
+		results := make(chan error, 2)
+		for i := 0; i < 2; i++ {
+			go func() {
+				_, err := manual.UpdateTransaction(ctx, userA.ID, tx.ID, ledger.UpdateTransactionInput{Pages: [][]byte{webpPayload}})
+				results <- err
+			}()
+		}
+		e1, e2 := <-results, <-results
+		if e1 == nil {
+			e1, e2 = e2, e1
+		}
+		if !errors.Is(e1, domain.ErrInvalidInput) || e2 != nil {
+			t.Fatalf("concurrent limit errors %v %v", e1, e2)
+		}
+		got, err := ledgerRepo.GetTransaction(ctx, userA.ID, tx.ID)
+		if err != nil || len(got.AttachmentIDs) != 5 || got.AmountVND != 25000 {
+			t.Fatalf("append result %+v %v", got, err)
+		}
+		after, err := receiptSvc.ListJobs(ctx, userA.ID, 50)
+		if err != nil || len(before) != len(after) {
+			t.Fatal("manual upload queued an AI job", err)
+		}
+		suggestions, err := manual.ListTransactionSuggestions(ctx, userA.ID, "expense", "Bữa trưa")
+		if err != nil || len(suggestions) != 1 || !suggestions[0].Pinned {
+			t.Error("manual pin lost after adding photos", err)
+		}
+		if err := manual.DeleteTransaction(ctx, userB.ID, tx.ID); !errors.Is(err, domain.ErrNotFound) {
+			t.Error("other tenant deleted photos", err)
+		}
+		if err := manual.DeleteTransaction(ctx, userA.ID, tx.ID); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range got.AttachmentIDs {
+			if _, err := receiptRepo.GetAttachment(ctx, userA.ID, uuid.MustParse(id)); !errors.Is(err, domain.ErrNotFound) {
+				t.Error("deleted image retained", err)
+			}
+		}
+		var queued int
+		if err := store.Pool.QueryRow(ctx, `SELECT count(*) FROM receipt_file_deletions WHERE user_id=$1 AND attachment_id::text=ANY($2::text[])`, userA.ID, got.AttachmentIDs).Scan(&queued); err != nil || queued != 5 {
+			t.Error("deletion queue", queued, err)
+		}
+
+	})
+
 	t.Run("clear removes only unused images from the owner's failed jobs", func(t *testing.T) {
 		upload := func(owner domain.UserID) receipt.UploadResult {
 			t.Helper()
-			up, err := receiptSvc.UploadReceipt(ctx, owner, "test.webp", "image/webp", webpPayload)
+			up, err := receiptSvc.UploadReceipt(ctx, owner, [][]byte{webpPayload}, 1, "test")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -393,7 +594,7 @@ type stubCounterpartyAI struct {
 	idx     int
 }
 
-func (s *stubCounterpartyAI) Extract(_ context.Context, _ []byte, _ string, _ []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error) {
+func (s *stubCounterpartyAI) Extract(_ context.Context, _ []receipt.Image, _ []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error) {
 	if s.idx >= len(s.results) {
 		return domain.ReceiptExtractionResult{}, nil, domain.ErrAIExtractionFailed
 	}
@@ -530,7 +731,7 @@ func TestCounterpartyMemoryEndToEndPostgreSQL(t *testing.T) {
 
 	webpPayload := []byte{'R', 'I', 'F', 'F', 0x10, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' ', 0x04, 0x00, 0x00, 0x00}
 	processUpload := func(uid domain.UserID) domain.Transaction {
-		up, err := receiptSvc.UploadReceipt(ctx, uid, "ck.webp", "image/webp", webpPayload)
+		up, err := receiptSvc.UploadReceipt(ctx, uid, [][]byte{webpPayload}, 1, "test")
 		if err != nil {
 			t.Fatalf("UploadReceipt: %v", err)
 		}

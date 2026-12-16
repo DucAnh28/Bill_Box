@@ -93,8 +93,20 @@ func (w *Worker) ProcessNext(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 
+	// Pin the configuration for the whole claim, including the HTTP request.
+	provider := w.provider
+	destination := ""
+	if ai, ok := provider.(*ConfiguredAI); ok {
+		snapshot := ai.current()
+		if snapshot == nil {
+			return false, nil
+		}
+		destination = snapshot.Destination().ID
+		provider = snapshot
+	}
+
 	// Short TX #1: Atomic claim via FOR UPDATE SKIP LOCKED + UPDATE ... RETURNING.
-	claimed, found, err := w.repo.ClaimNextPendingJob(ctx, w.maxAttempts)
+	claimed, found, err := w.repo.ClaimNextPendingJob(ctx, w.maxAttempts, destination)
 	if err != nil {
 		return false, fmt.Errorf("claim pending receipt job: %w", err)
 	}
@@ -104,19 +116,35 @@ func (w *Worker) ProcessNext(ctx context.Context) (bool, error) {
 
 	userID := claimed.Job.UserID
 	jobID := claimed.Job.ID
+	if len(claimed.Attachments) == 0 || claimed.Attachments[0].ID != claimed.Job.AttachmentID {
+		return true, w.recordFailure(ctx, userID, jobID, "attachment unavailable", nil)
+	}
 
-	// Step 2 (OUTSIDE DB TX): Read receipt image bytes from NVMe or cold Drive.
-	resolved, err := openAttachmentContent(ctx, claimed.Attachment, w.local, w.drive)
-	if err != nil {
-		return true, w.recordFailure(ctx, userID, jobID, fmt.Sprintf("unable to read attachment: %v", err), nil)
+	if destination != "" && destination != claimed.Job.AIDestination {
+		return true, w.recordFailure(ctx, userID, jobID, "Cấu hình AI đã thay đổi. Kiểm tra nơi nhận ảnh rồi bấm Thử lại.", nil)
 	}
-	imgBytes, readErr := io.ReadAll(io.LimitReader(resolved.Content, storage.MaxReceiptBytes+1))
-	_ = resolved.Content.Close()
-	if readErr != nil {
-		return true, w.recordFailure(ctx, userID, jobID, fmt.Sprintf("failed reading attachment bytes: %v", readErr), nil)
-	}
-	if int64(len(imgBytes)) > storage.MaxReceiptBytes {
-		return true, w.recordFailure(ctx, userID, jobID, "attachment exceeds maximum supported size", nil)
+
+	// Read in upload order outside the claim transaction, including cold pages.
+	images := make([]Image, 0, len(claimed.Attachments))
+	remaining := storage.MaxReceiptBytes
+	for _, att := range claimed.Attachments {
+		if att.UserID != userID {
+			return true, w.recordFailure(ctx, userID, jobID, "attachment unavailable", nil)
+		}
+		resolved, err := openAttachmentContent(ctx, att, w.local, w.drive)
+		if err != nil {
+			return true, w.recordFailure(ctx, userID, jobID, fmt.Sprintf("unable to read attachment: %v", err), nil)
+		}
+		data, readErr := io.ReadAll(io.LimitReader(resolved.Content, remaining+1))
+		_ = resolved.Content.Close()
+		if readErr != nil {
+			return true, w.recordFailure(ctx, userID, jobID, "failed reading receipt image", nil)
+		}
+		remaining -= int64(len(data))
+		if remaining < 0 {
+			return true, w.recordFailure(ctx, userID, jobID, "receipt exceeds maximum supported size", nil)
+		}
+		images = append(images, Image{Bytes: data, MimeType: att.MimeType})
 	}
 
 	// Step 3 (OUTSIDE DB TX): Load caller's own categories & call ReceiptAiProvider (9router).
@@ -125,13 +153,13 @@ func (w *Worker) ProcessNext(ctx context.Context) (bool, error) {
 		return true, w.recordFailure(ctx, userID, jobID, fmt.Sprintf("failed loading user categories: %v", err), nil)
 	}
 
-	extracted, rawJSON, err := w.provider.Extract(ctx, imgBytes, claimed.Attachment.MimeType, categories)
+	extracted, rawJSON, err := provider.Extract(ctx, images, categories)
 	if err != nil {
 		return true, w.recordFailure(ctx, userID, jobID, err.Error(), rawJSON)
 	}
 
 	// Step 4: Strict SPEC §6 validation + upload timestamp fallback with lowered confidence.
-	fallbackTime := claimed.Attachment.CreatedAt
+	fallbackTime := claimed.Attachments[0].CreatedAt
 	if fallbackTime.IsZero() {
 		fallbackTime = claimed.Job.CreatedAt
 	}
@@ -194,6 +222,7 @@ func (w *Worker) ProcessNext(ctx context.Context) (bool, error) {
 
 	// Short TX #2: Insert draft_ai transaction + mark receipt job succeeded.
 	txInput := DraftTransactionInput{
+		SplitCount:             1,
 		CategoryID:             matchedCatID,
 		Type:                   finalized.Type,
 		AmountVND:              finalized.AmountVND,
@@ -203,7 +232,16 @@ func (w *Worker) ProcessNext(ctx context.Context) (bool, error) {
 		SuggestionSource:       suggestionSource,
 		Note:                   "", // Only the user fills in the note during review.
 		OccurredAt:             occurredAtUTC,
-		AttachmentID:           claimed.Attachment.ID,
+		AttachmentID:           claimed.Job.AttachmentID,
+	}
+	if claimed.Job.SplitCount > 1 && finalized.Type == domain.TransactionTypeExpense {
+		share, err := domain.ExpenseShare(finalized.AmountVND, claimed.Job.SplitCount)
+		if err != nil {
+			return true, w.recordFailure(ctx, userID, jobID, err.Error(), rawJSON)
+		}
+		txInput.AmountVND = share
+		txInput.ReceiptTotalVND = &finalized.AmountVND
+		txInput.SplitCount = claimed.Job.SplitCount
 	}
 	if _, _, err := w.repo.CompleteJobWithDraftTransaction(ctx, userID, jobID, txInput, rawJSON); err != nil {
 		return true, w.recordFailure(ctx, userID, jobID, fmt.Sprintf("failed saving draft transaction: %v", err), rawJSON)

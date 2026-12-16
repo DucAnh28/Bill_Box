@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -89,6 +90,8 @@ type createTransactionRequest struct {
 }
 
 type patchTransactionRequest struct {
+	SplitCount             *int                      `json:"splitCount"`
+	ReceiptTotalVND        *int64                    `json:"receiptTotalVnd"`
 	Type                   *domain.TransactionType   `json:"type"`
 	AmountVND              *int64                    `json:"amountVnd"`
 	CategoryID             nullableUUID              `json:"categoryId"`
@@ -249,6 +252,29 @@ func handleListTransactions(ledgerSvc *ledger.Service) http.HandlerFunc {
 	}
 }
 
+// Existing JSON clients stay unchanged. With images, the same JSON object
+// travels as a multipart field alongside the ordered files.
+func decodeTransaction(w http.ResponseWriter, r *http.Request, dst any) ([][]byte, bool) {
+	var pages [][]byte
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		pages = readReceiptPages(w, r)
+		if pages == nil {
+			return nil, false
+		}
+		values := r.MultipartForm.Value["transaction"]
+		if len(values) != 1 {
+			writeError(w, http.StatusBadRequest, "invalid_request", "expected a single transaction")
+			return nil, false
+		}
+		r.Body = io.NopCloser(strings.NewReader(values[0]))
+	}
+	if err := decodeJSON(w, r, dst); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return nil, false
+	}
+	return pages, true
+}
+
 func handleCreateTransaction(ledgerSvc *ledger.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		caller, ok := userFromContext(req.Context())
@@ -258,12 +284,13 @@ func handleCreateTransaction(ledgerSvc *ledger.Service) http.HandlerFunc {
 		}
 
 		var body createTransactionRequest
-		if err := decodeJSON(w, req, &body); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		pages, ok := decodeTransaction(w, req, &body)
+		if !ok {
 			return
 		}
 
 		tx, err := ledgerSvc.CreateTransaction(req.Context(), caller.ID, ledger.CreateTransactionInput{
+			Pages:                  pages,
 			Type:                   body.Type,
 			AmountVND:              body.AmountVND,
 			CategoryID:             body.CategoryID.Value,
@@ -297,14 +324,17 @@ func handleUpdateTransaction(ledgerSvc *ledger.Service) http.HandlerFunc {
 		}
 
 		var body patchTransactionRequest
-		if err := decodeJSON(w, req, &body); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		pages, ok := decodeTransaction(w, req, &body)
+		if !ok {
 			return
 		}
 
 		tx, err := ledgerSvc.UpdateTransaction(req.Context(), caller.ID, txID, ledger.UpdateTransactionInput{
+			Pages:                  pages,
 			Type:                   body.Type,
 			AmountVND:              body.AmountVND,
+			SplitCount:             body.SplitCount,
+			ReceiptTotalVND:        body.ReceiptTotalVND,
 			CategoryIDSet:          body.CategoryID.Set,
 			CategoryID:             body.CategoryID.Value,
 			MerchantOrCounterparty: body.MerchantOrCounterparty,
@@ -506,6 +536,8 @@ func parseQueryTimestamp(raw string, endOfDay bool) (time.Time, error) {
 
 func writeLedgerError(w http.ResponseWriter, err error, fallbackMessage string) {
 	switch {
+	case errors.Is(err, domain.ErrUnsupportedMediaType), errors.Is(err, domain.ErrPayloadTooLarge), errors.Is(err, domain.ErrAttachmentUnavailable):
+		writeReceiptError(w, err, fallbackMessage)
 	case errors.Is(err, domain.ErrInvalidInput), errors.Is(err, domain.ErrInvalidStatusTransition):
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 	case errors.Is(err, domain.ErrCategoryNameExists):

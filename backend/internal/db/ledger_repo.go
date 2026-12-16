@@ -18,7 +18,13 @@ type LedgerRepo struct {
 	store *Store
 }
 
-const transactionSelectColumns = "id, user_id, category_id, type, status, amount_vnd, merchant_or_counterparty, counterparty_bank, counterparty_account, suggestion_source, note, occurred_at, attachment_id, created_at, updated_at"
+const transactionSelectColumns = `
+    id, user_id, category_id, type, status, amount_vnd, merchant_or_counterparty,
+    counterparty_bank, counterparty_account, suggestion_source, note, occurred_at,
+    attachment_id, created_at, updated_at, split_count, receipt_total_vnd,
+    ARRAY(SELECT a.id::text FROM attachments a
+          WHERE a.user_id = transactions.user_id AND a.receipt_parent_id = transactions.attachment_id
+          ORDER BY a.receipt_position)`
 
 // NewLedgerRepo constructs a LedgerRepo backed by *Store.
 func NewLedgerRepo(store *Store) *LedgerRepo {
@@ -261,11 +267,7 @@ func (r *LedgerRepo) CreateTransaction(ctx context.Context, userID domain.UserID
 		RETURNING %s
 	`, strings.Join(cols, ", "), strings.Join(placeholders, ", "), transactionSelectColumns)
 
-	tx, err := scanTransaction(r.store.Pool.QueryRow(ctx, query, args...))
-	if err != nil {
-		return domain.Transaction{}, fmt.Errorf("insert transaction: %w", err)
-	}
-	return tx, nil
+	return r.writeTransaction(ctx, userID, query, args, input.Attachments)
 }
 
 func (r *LedgerRepo) UpdateTransaction(
@@ -284,6 +286,10 @@ func (r *LedgerRepo) UpdateTransaction(
 	if input.AmountVND != nil {
 		args = append(args, *input.AmountVND)
 		setClauses = append(setClauses, fmt.Sprintf("amount_vnd = $%d", len(args)))
+	}
+	if input.SplitCount != nil {
+		args = append(args, *input.SplitCount, input.ReceiptTotalVND)
+		setClauses = append(setClauses, fmt.Sprintf("split_count = $%d, receipt_total_vnd = $%d", len(args)-1, len(args)))
 	}
 	if input.CategoryIDSet {
 		if input.CategoryID == nil {
@@ -325,14 +331,50 @@ func (r *LedgerRepo) UpdateTransaction(
 		RETURNING %s
 	`, strings.Join(setClauses, ", "), transactionSelectColumns)
 
-	tx, err := scanTransaction(r.store.Pool.QueryRow(ctx, query, args...))
+	return r.writeTransaction(ctx, userID, query, args, input.Attachments)
+}
+
+// The INSERT or UPDATE holds the row lock until all pages are attached.
+// A fresh statement after acquiring the lock sees concurrent appends.
+func (r *LedgerRepo) writeTransaction(ctx context.Context, userID domain.UserID, query string, args []any, atts []domain.Attachment) (domain.Transaction, error) {
+	if len(atts) == 0 {
+		item, err := scanTransaction(r.store.Pool.QueryRow(ctx, query, args...))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Transaction{}, domain.ErrNotFound
+		}
+		return item, err
+	}
+	tx, err := r.store.Pool.Begin(ctx)
+	if err != nil {
+		return domain.Transaction{}, err
+	}
+	defer tx.Rollback(ctx)
+	item, err := scanTransaction(tx.QueryRow(ctx, query, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Transaction{}, domain.ErrNotFound
 	}
 	if err != nil {
-		return domain.Transaction{}, fmt.Errorf("update transaction: %w", err)
+		return domain.Transaction{}, err
 	}
-	return tx, nil
+	if item.AttachmentID != nil {
+		item, err = scanTransaction(tx.QueryRow(ctx, `SELECT `+transactionSelectColumns+` FROM transactions WHERE user_id=$1 AND id=$2`, userID, item.ID))
+		if err != nil {
+			return domain.Transaction{}, err
+		}
+	}
+	if _, err := insertAttachments(ctx, userID, tx, atts, item.AttachmentID, len(item.AttachmentIDs)); err != nil {
+		return domain.Transaction{}, err
+	}
+	if item.AttachmentID == nil {
+		item.AttachmentID = &atts[0].ID
+		if _, err := tx.Exec(ctx, `UPDATE transactions SET attachment_id=$3 WHERE user_id=$1 AND id=$2`, userID, item.ID, item.AttachmentID); err != nil {
+			return domain.Transaction{}, err
+		}
+	}
+	for _, a := range atts {
+		item.AttachmentIDs = append(item.AttachmentIDs, a.ID.String())
+	}
+	return item, tx.Commit(ctx)
 }
 
 func (r *LedgerRepo) UpsertCounterpartyRule(ctx context.Context, userID domain.UserID, rule domain.CounterpartyRule) error {
@@ -458,17 +500,28 @@ func findCounterpartyRule(
 }
 
 func (r *LedgerRepo) DeleteTransaction(ctx context.Context, userID domain.UserID, txID uuid.UUID) error {
-	tag, err := r.store.Pool.Exec(ctx, `
-		DELETE FROM transactions
-		WHERE user_id = $1 AND id = $2
-	`, userID, txID)
+	tx, err := r.store.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var attachmentID *uuid.UUID
+	err = tx.QueryRow(ctx, `
+        DELETE FROM transactions WHERE user_id=$1 AND id=$2
+        RETURNING attachment_id
+    `, userID, txID).Scan(&attachmentID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.ErrNotFound
+	}
 	if err != nil {
 		return fmt.Errorf("delete transaction: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
-		return domain.ErrNotFound
+	if attachmentID != nil {
+		if err := queueUnusedAttachments(ctx, userID, tx, "{"+attachmentID.String()+"}"); err != nil {
+			return err
+		}
 	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 func (r *LedgerRepo) SumConfirmedByMonth(ctx context.Context, userID domain.UserID, startUTC, endUTC time.Time) ([]ledger.MonthlyBucketTotal, error) {
@@ -595,12 +648,16 @@ func scanTransaction(row pgx.Row) (domain.Transaction, error) {
 		&tx.AttachmentID,
 		&tx.CreatedAt,
 		&tx.UpdatedAt,
+		&tx.SplitCount, &tx.ReceiptTotalVND, &tx.AttachmentIDs,
 	); err != nil {
 		return domain.Transaction{}, err
 	}
 	tx.Type = domain.TransactionType(typ)
 	tx.Status = domain.TransactionStatus(status)
 	tx.SuggestionSource = domain.SuggestionSource(suggestionSource)
+	if tx.AttachmentID != nil {
+		tx.AttachmentIDs = append([]string{tx.AttachmentID.String()}, tx.AttachmentIDs...)
+	}
 	return tx, nil
 }
 

@@ -32,6 +32,7 @@ type Dependencies struct {
 	Auth       *auth.Service
 	Ledger     *ledger.Service
 	Receipts   *receipt.Service
+	AI         *receipt.ConfiguredAI
 	AppVersion *AppVersionChecker
 }
 
@@ -103,16 +104,18 @@ func NewRouter(cfg config.Config, deps Dependencies) http.Handler {
 
 				authed.Group(func(receiptGroup chi.Router) {
 					receiptGroup.Use(requireReceipts(deps.Receipts))
-					receiptGroup.Post("/receipts/upload", handleUploadReceipt(deps.Receipts))
-					receiptGroup.Get("/receipt-jobs", handleListReceiptJobs(deps.Receipts))
+					receiptGroup.Post("/receipts/upload", handleUploadReceipt(deps.Receipts, deps.AI))
+					receiptGroup.Get("/receipt-jobs", handleListReceiptJobs(deps.Receipts, deps.AI))
 					receiptGroup.Delete("/receipt-jobs/failed", handleClearFailedJobs(deps.Receipts))
 					receiptGroup.Get("/receipt-jobs/{id}", handleGetReceiptJob(deps.Receipts))
-					receiptGroup.Post("/receipt-jobs/{id}/retry", handleRetryReceiptJob(deps.Receipts))
+					receiptGroup.Post("/receipt-jobs/{id}/retry", handleRetryReceiptJob(deps.Receipts, deps.AI))
 					receiptGroup.Get("/attachments/{id}/file", handleGetAttachmentFile(deps.Receipts))
 				})
 
 				authed.Group(func(admin chi.Router) {
 					admin.Use(requireAdmin)
+					admin.Get("/settings/ai", handleAISettings(deps.AI))
+					admin.Patch("/settings/ai", handleAISettings(deps.AI))
 					admin.Post("/admin/invites", handleAdminCreateInvite(deps.Auth))
 					admin.Get("/admin/invites", handleAdminListInvites(deps.Auth))
 					admin.Delete("/admin/invites/{id}", handleAdminRevokeInvite(deps.Auth))
