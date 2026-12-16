@@ -56,6 +56,9 @@ func TestTransactionSuggestionsPostgreSQL(t *testing.T) {
             ($1,'expense','confirmed',1,'Bank',now(),'MB','',NULL,'',''),
             ($1,'expense','confirmed',1,'Transfer',now(),'','12345',NULL,'',''),
             ($1,'income','confirmed',1,'Deposit',now(),'','',NULL,'','Lãi tiền gửi');
+        INSERT INTO receipt_jobs(user_id,attachment_id,transaction_id,status)
+        SELECT user_id,attachment_id,id,'succeeded' FROM transactions
+        WHERE user_id=$1 AND merchant_or_counterparty='AI';
     `, pgx.QueryExecModeSimpleProtocol, owner, other, category)
 	if err != nil {
 		t.Fatal(err)

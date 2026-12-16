@@ -11,30 +11,31 @@ import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.util.Log;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Receives Android ACTION_SEND image/* share intents (e.g. bank transfer screenshots,
+ * Receives Android single and multiple image share intents (e.g. bank transfer screenshots,
  * gallery receipts) and delivers them atomically to the BillBox web layer.
  */
 @CapacitorPlugin(name = "ShareIntent")
 public class ShareIntentPlugin extends Plugin {
     private static final String TAG = "ShareIntentPlugin";
     private static final String EVENT_SHARE_RECEIVED = "shareReceived";
-    private static final int MAX_SHARE_BYTES = 10 * 1024 * 1024; // 10 MiB hard cap
-    private static final int READ_BUFFER_SIZE = 16 * 1024;
+    private static final int MAX_IMAGES = 5;
 
     private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final AtomicReference<JSObject> PENDING_SHARE = new AtomicReference<>(null);
@@ -67,45 +68,79 @@ public class ShareIntentPlugin extends Plugin {
         if (context == null || intent == null) {
             return;
         }
-        if (!Intent.ACTION_SEND.equals(intent.getAction())) {
+        boolean multiple = Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction());
+        if (!multiple && !Intent.ACTION_SEND.equals(intent.getAction())) {
             return;
         }
-
-        Uri uri = extractSharedUri(intent);
-        if (uri == null) {
-            return;
-        }
-
-        ContentResolver resolver = context.getContentResolver();
-        String mimeType = resolveMimeType(resolver, uri, intent.getType());
-        if (mimeType == null || !mimeType.toLowerCase(Locale.ROOT).startsWith("image/")) {
-            return;
-        }
-
-        String fileName = resolveFileName(resolver, uri, mimeType);
-        final InputStream openedStream;
+        List<Uri> uris;
         try {
-            // Open synchronously while the Activity's temporary URI read grant is active.
-            openedStream = resolver.openInputStream(uri);
-        } catch (Exception ex) {
-            Log.e(TAG, "Unable to open shared image stream", ex);
-            deliverPayload(buildErrorPayload("Không thể đọc ảnh được chia sẻ từ ứng dụng khác."));
+            uris = extractSharedUris(intent, multiple);
+        } catch (RuntimeException malformed) {
+            deliverPayload(buildErrorPayload("Không đọc được danh sách ảnh được chia sẻ."));
             return;
         }
-
-        if (openedStream == null) {
-            deliverPayload(buildErrorPayload("Ảnh được chia sẻ không hợp lệ hoặc đã bị xóa."));
+        if (uris.isEmpty() || uris.size() > MAX_IMAGES) {
+            deliverPayload(buildErrorPayload("Mỗi giao dịch cần từ 1 đến 5 ảnh."));
             return;
         }
-
-        // Prevent duplicate ingestion if the Activity is recreated for configuration changes.
+        String type = intent.getType();
         intent.setAction(Intent.ACTION_MAIN);
         intent.removeExtra(Intent.EXTRA_STREAM);
 
+        ContentResolver resolver = context.getContentResolver();
+        List<InputStream> streams = new ArrayList<>();
+        try {
+            // Open while the Activity still holds its temporary URI grants.
+            for (Uri uri : uris) {
+                if (uri == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
+                    throw new IOException("Invalid shared image URI");
+                }
+                InputStream stream = resolver.openInputStream(uri);
+                if (stream == null) throw new IOException("Missing shared image");
+                streams.add(stream);
+            }
+        } catch (Exception ex) {
+            closeStreams(streams);
+            deliverPayload(buildErrorPayload("Không thể mở một trong các ảnh được chia sẻ."));
+            return;
+        }
         IO_EXECUTOR.execute(() -> {
-            JSObject payload = readStreamToPayload(openedStream, mimeType, fileName);
-            deliverPayload(payload);
+            try {
+                JSArray files = new JSArray();
+                int remaining = SharedImageReader.MAX_BYTES;
+                for (int i = 0; i < streams.size(); i++) {
+                    Uri uri = uris.get(i);
+                    String mimeType = resolveMimeType(resolver, uri, type);
+                    if (mimeType == null || !mimeType.toLowerCase(Locale.ROOT).startsWith("image/")) {
+                        throw new IOException("Invalid image type");
+                    }
+                    byte[] bytes = SharedImageReader.read(streams.get(i), remaining);
+                    remaining -= bytes.length;
+                    JSObject file = new JSObject();
+                    file.put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP));
+                    file.put("mimeType", mimeType);
+                    file.put("fileName", resolveFileName(resolver, uri, mimeType));
+                    files.put(file);
+                }
+                JSObject payload = new JSObject();
+                payload.put("files", files);
+                deliverPayload(payload);
+            } catch (IOException | RuntimeException ex) {
+                deliverPayload(buildErrorPayload("Không đọc được nhóm ảnh. Kiểm tra định dạng và tổng dung lượng tối đa 10 MB."));
+            } finally {
+                closeStreams(streams);
+            }
         });
+    }
+
+    private static void closeStreams(List<InputStream> streams) {
+        for (InputStream stream : streams) {
+            try {
+                stream.close();
+            } catch (IOException ignored) {
+                // Continue closing the other grants.
+            }
+        }
     }
 
     @PluginMethod
@@ -117,9 +152,7 @@ public class ShareIntentPlugin extends Plugin {
                 call.resolve(pending);
                 return;
             }
-            JSObject empty = new JSObject();
-            empty.put("hasFile", false);
-            call.resolve(empty);
+            call.resolve(new JSObject());
         });
     }
 
@@ -132,62 +165,33 @@ public class ShareIntentPlugin extends Plugin {
         }
     }
 
-    private static JSObject readStreamToPayload(InputStream rawStream, String mimeType, String fileName) {
-        try (InputStream in = rawStream; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[READ_BUFFER_SIZE];
-            int totalBytes = 0;
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                totalBytes += read;
-                if (totalBytes > MAX_SHARE_BYTES) {
-                    return buildErrorPayload("Ảnh được chia sẻ vượt quá dung lượng tối đa 10 MB.");
-                }
-                out.write(buffer, 0, read);
-            }
-
-            if (totalBytes == 0) {
-                return buildErrorPayload("Ảnh được chia sẻ trống hoặc không đọc được dữ liệu.");
-            }
-
-            String base64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
-            JSObject payload = new JSObject();
-            payload.put("hasFile", true);
-            payload.put("base64", base64);
-            payload.put("mimeType", mimeType);
-            payload.put("fileName", fileName);
-            return payload;
-        } catch (IOException ex) {
-            Log.e(TAG, "Failed to read shared image stream", ex);
-            return buildErrorPayload("Lỗi đọc dữ liệu ảnh hóa đơn được chia sẻ.");
-        }
-    }
-
     private static JSObject buildErrorPayload(String message) {
         JSObject payload = new JSObject();
-        payload.put("hasFile", false);
         payload.put("error", message);
         return payload;
     }
 
     @SuppressWarnings("deprecation")
-    private static Uri extractSharedUri(Intent intent) {
-        Uri uri;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            uri = intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
+    private static List<Uri> extractSharedUris(Intent intent, boolean multiple) {
+        List<Uri> result = new ArrayList<>();
+        if (multiple) {
+            List<Uri> items = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    ? intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri.class)
+                    : intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (items != null && !items.isEmpty()) return items;
         } else {
-            uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            Uri uri = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    ? intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class)
+                    : intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (uri != null) result.add(uri);
         }
-        if (uri != null) {
-            return uri;
-        }
-        ClipData clipData = intent.getClipData();
-        if (clipData != null && clipData.getItemCount() > 0) {
-            ClipData.Item item = clipData.getItemAt(0);
-            if (item != null) {
-                return item.getUri();
+        ClipData clip = intent.getClipData();
+        if (result.isEmpty() && clip != null) {
+            for (int i = 0; i < clip.getItemCount() && i <= MAX_IMAGES; i++) {
+                result.add(clip.getItemAt(i).getUri());
             }
         }
-        return null;
+        return result;
     }
 
     private static String resolveMimeType(ContentResolver resolver, Uri uri, String intentType) {

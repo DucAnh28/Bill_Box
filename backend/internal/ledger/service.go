@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/DucAnh28/Bill_Box/backend/internal/domain"
+	"github.com/DucAnh28/Bill_Box/backend/internal/storage"
 	"github.com/google/uuid"
 )
 
@@ -64,6 +65,8 @@ type TransactionPage struct {
 
 // CreateTransactionInput defines validated fields for creating a transaction.
 type CreateTransactionInput struct {
+	Pages                  [][]byte
+	Attachments            []domain.Attachment
 	Type                   domain.TransactionType
 	AmountVND              int64
 	CategoryID             *uuid.UUID
@@ -77,6 +80,10 @@ type CreateTransactionInput struct {
 
 // UpdateTransactionInput defines partial updates to an existing transaction.
 type UpdateTransactionInput struct {
+	Pages                  [][]byte
+	Attachments            []domain.Attachment
+	SplitCount             *int
+	ReceiptTotalVND        *int64
 	Type                   *domain.TransactionType
 	AmountVND              *int64
 	CategoryIDSet          bool
@@ -139,10 +146,16 @@ func WithClock(now func() time.Time) Option {
 	}
 }
 
+func WithReceiptStorage(local *storage.LocalFileStore, notifyCleanup func()) Option {
+	return func(s *Service) { s.local = local; s.notifyCleanup = notifyCleanup }
+}
+
 // Service validates and orchestrates strictly tenant-scoped category, transaction, and dashboard logic.
 type Service struct {
-	repo Repository
-	now  func() time.Time
+	notifyCleanup func()
+	local         *storage.LocalFileStore
+	repo          Repository
+	now           func() time.Time
 }
 
 // NewService constructs a ledger Service.
@@ -355,7 +368,15 @@ func (s *Service) CreateTransaction(ctx context.Context, userID domain.UserID, i
 		}
 	}
 
+	var atts []domain.Attachment
+	if len(input.Pages) > 0 {
+		atts, err = s.local.SaveReceiptImages(userID, input.Pages)
+		if err != nil {
+			return domain.Transaction{}, err
+		}
+	}
 	created, err := s.repo.CreateTransaction(ctx, userID, CreateTransactionInput{
+		Attachments:            atts,
 		Type:                   input.Type,
 		AmountVND:              input.AmountVND,
 		CategoryID:             input.CategoryID,
@@ -367,6 +388,7 @@ func (s *Service) CreateTransaction(ctx context.Context, userID domain.UserID, i
 		Status:                 status,
 	})
 	if err != nil {
+		s.local.DiscardReceiptImages(atts)
 		return domain.Transaction{}, err
 	}
 	if err := s.learnCounterpartyRule(ctx, userID, created); err != nil {
@@ -376,8 +398,8 @@ func (s *Service) CreateTransaction(ctx context.Context, userID domain.UserID, i
 }
 
 func (s *Service) UpdateTransaction(ctx context.Context, userID domain.UserID, txID uuid.UUID, input UpdateTransactionInput) (domain.Transaction, error) {
-	if input.Type == nil &&
-		input.AmountVND == nil &&
+	if len(input.Pages) == 0 && input.Type == nil &&
+		input.AmountVND == nil && input.SplitCount == nil && input.ReceiptTotalVND == nil &&
 		!input.CategoryIDSet &&
 		input.MerchantOrCounterparty == nil &&
 		input.CounterpartyBank == nil &&
@@ -405,6 +427,36 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID domain.UserID, t
 			return domain.Transaction{}, fmt.Errorf("%w: amountVnd must be a positive integer", domain.ErrInvalidInput)
 		}
 		sanitized.AmountVND = input.AmountVND
+	}
+	kind := existing.Type
+	if input.Type != nil {
+		kind = *input.Type
+	}
+	if input.SplitCount != nil || input.ReceiptTotalVND != nil {
+		if input.SplitCount == nil || *input.SplitCount < 1 || existing.AttachmentID == nil {
+			return domain.Transaction{}, fmt.Errorf("%w: invalid receipt split", domain.ErrInvalidInput)
+		}
+		sanitized.SplitCount = input.SplitCount
+		if *input.SplitCount == 1 {
+			if input.ReceiptTotalVND != nil || input.AmountVND == nil {
+				return domain.Transaction{}, fmt.Errorf("%w: specify only amountVnd when paying alone", domain.ErrInvalidInput)
+			}
+		} else {
+			if kind != domain.TransactionTypeExpense || input.ReceiptTotalVND == nil {
+				return domain.Transaction{}, fmt.Errorf("%w: splitting requires an expense and receipt total", domain.ErrInvalidInput)
+			}
+			share, err := domain.ExpenseShare(*input.ReceiptTotalVND, *input.SplitCount)
+			if err != nil {
+				return domain.Transaction{}, err
+			}
+			if input.AmountVND != nil && *input.AmountVND != share {
+				return domain.Transaction{}, fmt.Errorf("%w: amountVnd must match expense share", domain.ErrInvalidInput)
+			}
+			sanitized.AmountVND = &share
+			sanitized.ReceiptTotalVND = input.ReceiptTotalVND
+		}
+	} else if existing.SplitCount > 1 && (kind != domain.TransactionTypeExpense || (input.AmountVND != nil && *input.AmountVND != existing.AmountVND)) {
+		return domain.Transaction{}, fmt.Errorf("%w: specify splitCount when changing a shared expense", domain.ErrInvalidInput)
 	}
 	if input.Status != nil {
 		if !isValidTxStatus(*input.Status) {
@@ -463,8 +515,18 @@ func (s *Service) UpdateTransaction(ctx context.Context, userID domain.UserID, t
 		}
 	}
 
+	if len(input.Pages) > 0 {
+		if len(existing.AttachmentIDs)+len(input.Pages) > storage.MaxReceiptImages {
+			return domain.Transaction{}, fmt.Errorf("%w: Mỗi giao dịch tối đa 5 ảnh.", domain.ErrInvalidInput)
+		}
+		sanitized.Attachments, err = s.local.SaveReceiptImages(userID, input.Pages)
+		if err != nil {
+			return domain.Transaction{}, err
+		}
+	}
 	updated, err := s.repo.UpdateTransaction(ctx, userID, txID, sanitized)
 	if err != nil {
+		s.local.DiscardReceiptImages(sanitized.Attachments)
 		return domain.Transaction{}, err
 	}
 	if err := s.learnCounterpartyRule(ctx, userID, updated); err != nil {
@@ -543,7 +605,11 @@ func (s *Service) learnCounterpartyRule(ctx context.Context, userID domain.UserI
 }
 
 func (s *Service) DeleteTransaction(ctx context.Context, userID domain.UserID, txID uuid.UUID) error {
-	return s.repo.DeleteTransaction(ctx, userID, txID)
+	err := s.repo.DeleteTransaction(ctx, userID, txID)
+	if err == nil && s.notifyCleanup != nil {
+		s.notifyCleanup()
+	}
+	return err
 }
 
 func (s *Service) GetDashboardSummary(ctx context.Context, userID domain.UserID, monthParam string) (domain.DashboardSummary, error) {

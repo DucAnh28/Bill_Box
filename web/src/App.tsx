@@ -83,8 +83,8 @@ export default function App() {
   const [draftCount, setDraftCount] = useState<number>(0);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [pendingLedgerTxId, setPendingLedgerTxId] = useState<string | undefined>(undefined);
-  const [incomingReceiptFile, setIncomingReceiptFile] = useState<File | null>(null);
-  const [pendingSharedFile, setPendingSharedFile] = useState<File | null>(null);
+  const [incomingReceiptFiles, setIncomingReceiptFiles] = useState<File[] | null>(null);
+  const [pendingSharedFiles, setPendingSharedFiles] = useState<File[] | null>(null);
   const [appUpdateInfo, setAppUpdateInfo] = useState<AppUpdateCheckResult | null>(null);
   const [notice, setNotice] = useState<ToastNotice | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
@@ -163,7 +163,7 @@ export default function App() {
     setDraftCount(0);
     setActiveTab('overview');
     setPendingLedgerTxId(undefined);
-    setIncomingReceiptFile(null);
+    setIncomingReceiptFiles(null);
     setNotice(null);
     if (reason) {
       setSessionNotice(reason);
@@ -293,9 +293,9 @@ export default function App() {
       setStoredToken(session.token);
       setUser(session.user);
       setSessionNotice(null);
-      if (pendingSharedFile) {
-        setIncomingReceiptFile(pendingSharedFile);
-        setPendingSharedFile(null);
+      if (pendingSharedFiles) {
+        setIncomingReceiptFiles(pendingSharedFiles);
+        setPendingSharedFiles(null);
         setActiveTab('receipts');
       } else {
         setActiveTab('overview');
@@ -307,7 +307,7 @@ export default function App() {
         window.history.replaceState(null, '', '/');
       }
     },
-    [pendingSharedFile],
+    [pendingSharedFiles],
   );
 
   const handleLogout = useCallback(() => {
@@ -328,33 +328,33 @@ export default function App() {
     setDraftCount((prev) => Math.max(0, prev + delta));
   }, []);
 
-  const handleIncomingReceiptFile = useCallback((file: File) => {
-    setIncomingReceiptFile(file);
+  const handleIncomingReceiptFiles = useCallback((files: File[]) => {
+    setIncomingReceiptFiles(files);
     setActiveTab('receipts');
   }, []);
 
-  const handleClearIncomingReceiptFile = useCallback(() => {
-    setIncomingReceiptFile(null);
+  const handleClearIncomingReceiptFiles = useCallback(() => {
+    setIncomingReceiptFiles(null);
   }, []);
 
   // Deliver queued Android shared receipt once session finishes restoring or logging in.
   useEffect(() => {
-    if (!user || !pendingSharedFile) return;
-    setIncomingReceiptFile(pendingSharedFile);
-    setPendingSharedFile(null);
+    if (!user || !pendingSharedFiles) return;
+    setIncomingReceiptFiles(pendingSharedFiles);
+    setPendingSharedFiles(null);
     setActiveTab('receipts');
-  }, [user, pendingSharedFile]);
+  }, [user, pendingSharedFiles]);
 
   // Native Android ACTION_SEND Share Target listener (cold start + warm onNewIntent).
   useEffect(() => {
     return registerShareIntentListener(
-      (file) => {
+      (files) => {
         if (userRef.current) {
-          handleIncomingReceiptFile(file);
+          handleIncomingReceiptFiles(files);
         } else {
-          setPendingSharedFile(file);
+          setPendingSharedFiles(files);
           setSessionNotice(
-            'Đã nhận ảnh hóa đơn từ chia sẻ. Hãy đăng nhập để Bi tự động gửi lên hàng đợi AI.',
+            'Đã nhận ảnh hóa đơn từ chia sẻ. Hãy đăng nhập để tiếp tục quét hóa đơn.',
           );
         }
       },
@@ -366,21 +366,21 @@ export default function App() {
         }
       },
     );
-  }, [handleIncomingReceiptFile, showNotice]);
+  }, [handleIncomingReceiptFiles, showNotice]);
 
   // Bridge seam for Phase 4 Android Share Target / native camera capture events.
   useEffect(() => {
     const onIncomingReceiptEvent = (event: Event) => {
       const detail = (event as CustomEvent<{ file?: unknown }>).detail;
       if (detail?.file instanceof File) {
-        handleIncomingReceiptFile(detail.file);
+        handleIncomingReceiptFiles([detail.file]);
       }
     };
     window.addEventListener('billbox:incoming-receipt', onIncomingReceiptEvent);
     return () => {
       window.removeEventListener('billbox:incoming-receipt', onIncomingReceiptEvent);
     };
-  }, [handleIncomingReceiptFile]);
+  }, [handleIncomingReceiptFiles]);
 
   if (booting) {
     return (
@@ -435,12 +435,13 @@ export default function App() {
 
       {activeTab === 'receipts' && (
         <ReceiptsPage
+          key={user.id}
           categories={categories}
           onDraftCountSync={setDraftCount}
           onNotify={showNotice}
           onOpenLedger={() => setActiveTab('ledger')}
-          incomingFile={incomingReceiptFile}
-          onClearIncomingFile={handleClearIncomingReceiptFile}
+          incomingFiles={incomingReceiptFiles}
+          onClearIncomingFiles={handleClearIncomingReceiptFiles}
           onRequestCameraCapture={nativeAndroid ? captureReceiptWithCamera : undefined}
         />
       )}

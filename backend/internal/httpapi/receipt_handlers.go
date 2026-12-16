@@ -17,7 +17,9 @@ import (
 const multipartOverheadBytes int64 = 1 << 20
 
 type receiptJobsResponse struct {
-	Jobs []domain.ReceiptJob `json:"jobs"`
+	Destination  *receipt.AIDestination `json:"aiDestination,omitempty"`
+	AIConfigured bool                   `json:"aiConfigured"`
+	Jobs         []domain.ReceiptJob    `json:"jobs"`
 }
 
 type receiptJobResponse struct {
@@ -36,7 +38,69 @@ func requireReceipts(receiptSvc *receipt.Service) func(http.Handler) http.Handle
 	}
 }
 
-func handleUploadReceipt(receiptSvc *receipt.Service) http.HandlerFunc {
+func readReceiptPages(w http.ResponseWriter, req *http.Request) [][]byte {
+	req.Body = http.MaxBytesReader(w, req.Body, storage.MaxReceiptBytes+multipartOverheadBytes)
+	if err := req.ParseMultipartForm(storage.MaxReceiptBytes); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "receipt file exceeds 10 MB limit")
+			return nil
+		}
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid multipart/form-data upload")
+		return nil
+	}
+	if req.MultipartForm != nil {
+		defer func() { _ = req.MultipartForm.RemoveAll() }()
+	}
+
+	files := req.MultipartForm.File["file"]
+	if len(req.MultipartForm.File) != 1 || len(files) == 0 || len(files) > storage.MaxReceiptImages {
+		writeError(w, http.StatusBadRequest, "invalid_request", "expected 1 to 5 receipt images in field 'file'")
+		return nil
+	}
+	pages := make([][]byte, 0, len(files))
+	remaining := storage.MaxReceiptBytes
+	for _, header := range files {
+		if header.Size > remaining {
+			writeReceiptError(w, domain.ErrPayloadTooLarge, "")
+			return nil
+		}
+		file, err := header.Open()
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", "failed opening receipt image")
+			return nil
+		}
+		page, err := io.ReadAll(io.LimitReader(file, remaining+1))
+		_ = file.Close()
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", "failed reading receipt image")
+			return nil
+		}
+		remaining -= int64(len(page))
+		pages = append(pages, page)
+	}
+
+	return pages
+}
+
+func checkDestination(w http.ResponseWriter, ai *receipt.ConfiguredAI, destinationID string) bool {
+	target := ai.Destination()
+	if target == nil || destinationID != target.ID {
+		writeError(w, http.StatusConflict, "ai_changed", "Cấu hình AI đã thay đổi. Hãy kiểm tra nơi nhận ảnh trước khi gửi lại.")
+		return false
+	}
+	return true
+}
+
+func requireAISettings(w http.ResponseWriter, ai *receipt.ConfiguredAI) bool {
+	if ai != nil && ai.Ready() {
+		return true
+	}
+	writeError(w, http.StatusServiceUnavailable, "ai_unconfigured", "Quản trị viên cần thiết lập AI đọc hóa đơn trong Cài đặt.")
+	return false
+}
+
+func handleUploadReceipt(receiptSvc *receipt.Service, ai *receipt.ConfiguredAI) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		caller, ok := userFromContext(req.Context())
 		if !ok {
@@ -44,49 +108,27 @@ func handleUploadReceipt(receiptSvc *receipt.Service) http.HandlerFunc {
 			return
 		}
 
-		req.Body = http.MaxBytesReader(w, req.Body, storage.MaxReceiptBytes+multipartOverheadBytes)
-		if err := req.ParseMultipartForm(storage.MaxReceiptBytes); err != nil {
-			var maxErr *http.MaxBytesError
-			if errors.As(err, &maxErr) {
-				writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "receipt file exceeds 10 MB limit")
+		if !requireAISettings(w, ai) {
+			return
+		}
+		pages := readReceiptPages(w, req)
+		if pages == nil {
+			return
+		}
+		splitCount := 1
+		if values, ok := req.MultipartForm.Value["splitCount"]; ok {
+			n, err := strconv.Atoi(values[0])
+			if err != nil || len(values) != 1 || n < 1 || n > domain.MaxSplitCount {
+				writeError(w, http.StatusBadRequest, "invalid_request", "invalid splitCount")
 				return
 			}
-			writeError(w, http.StatusBadRequest, "invalid_request", "invalid multipart/form-data upload")
+			splitCount = n
+		}
+		destination := req.PostForm.Get("aiDestination")
+		if !checkDestination(w, ai, destination) {
 			return
 		}
-		if req.MultipartForm != nil {
-			defer func() { _ = req.MultipartForm.RemoveAll() }()
-		}
-
-		file, header, err := req.FormFile("file")
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_request", "multipart form field 'file' is required")
-			return
-		}
-		defer file.Close()
-
-		rawBytes, err := io.ReadAll(io.LimitReader(file, storage.MaxReceiptBytes+1))
-		if err != nil {
-			var maxErr *http.MaxBytesError
-			if errors.As(err, &maxErr) {
-				writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "receipt file exceeds 10 MB limit")
-				return
-			}
-			writeError(w, http.StatusBadRequest, "invalid_request", "failed reading uploaded receipt file")
-			return
-		}
-		if int64(len(rawBytes)) > storage.MaxReceiptBytes {
-			writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "receipt file exceeds 10 MB limit")
-			return
-		}
-
-		result, err := receiptSvc.UploadReceipt(
-			req.Context(),
-			caller.ID,
-			header.Filename,
-			header.Header.Get("Content-Type"),
-			rawBytes,
-		)
+		result, err := receiptSvc.UploadReceipt(req.Context(), caller.ID, pages, splitCount, destination)
 		if err != nil {
 			writeReceiptError(w, err, "unable to store receipt upload")
 			return
@@ -96,7 +138,7 @@ func handleUploadReceipt(receiptSvc *receipt.Service) http.HandlerFunc {
 	}
 }
 
-func handleListReceiptJobs(receiptSvc *receipt.Service) http.HandlerFunc {
+func handleListReceiptJobs(receiptSvc *receipt.Service, ai *receipt.ConfiguredAI) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		caller, ok := userFromContext(req.Context())
 		if !ok {
@@ -119,7 +161,8 @@ func handleListReceiptJobs(receiptSvc *receipt.Service) http.HandlerFunc {
 			writeReceiptError(w, err, "unable to list receipt jobs")
 			return
 		}
-		writeJSON(w, http.StatusOK, receiptJobsResponse{Jobs: jobs})
+		destination := ai.Destination()
+		writeJSON(w, http.StatusOK, receiptJobsResponse{Jobs: jobs, AIConfigured: destination != nil, Destination: destination})
 	}
 }
 
@@ -162,7 +205,7 @@ func handleClearFailedJobs(s *receipt.Service) http.HandlerFunc {
 	}
 }
 
-func handleRetryReceiptJob(receiptSvc *receipt.Service) http.HandlerFunc {
+func handleRetryReceiptJob(receiptSvc *receipt.Service, ai *receipt.ConfiguredAI) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		caller, ok := userFromContext(req.Context())
 		if !ok {
@@ -176,7 +219,20 @@ func handleRetryReceiptJob(receiptSvc *receipt.Service) http.HandlerFunc {
 			return
 		}
 
-		job, err := receiptSvc.RetryJob(req.Context(), caller.ID, jobID)
+		if !requireAISettings(w, ai) {
+			return
+		}
+		var input struct {
+			Destination string `json:"aiDestination"`
+		}
+		if err := decodeJSON(w, req, &input); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Vui lòng kiểm tra lại nơi nhận ảnh.")
+			return
+		}
+		if !checkDestination(w, ai, input.Destination) {
+			return
+		}
+		job, err := receiptSvc.RetryJob(req.Context(), caller.ID, jobID, input.Destination)
 		if err != nil {
 			writeReceiptError(w, err, "unable to retry receipt job")
 			return
@@ -238,5 +294,31 @@ func writeReceiptError(w http.ResponseWriter, err error, fallbackMessage string)
 		writeError(w, http.StatusServiceUnavailable, "attachment_unavailable", "attachment file is temporarily unavailable")
 	default:
 		writeError(w, http.StatusInternalServerError, "internal_error", fallbackMessage)
+	}
+}
+
+func handleAISettings(ai *receipt.ConfiguredAI) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if ai == nil {
+			writeError(w, http.StatusServiceUnavailable, "ai_unavailable", "Chưa thể đọc cấu hình AI.")
+			return
+		}
+		if r.Method == http.MethodPatch {
+			var input receipt.AISettingsInput
+			if decodeJSON(w, r, &input) != nil {
+				writeError(w, http.StatusBadRequest, "invalid_request", "Cấu hình AI không hợp lệ.")
+				return
+			}
+			if err := ai.Save(input); err != nil {
+				if errors.Is(err, domain.ErrInvalidInput) {
+					writeError(w, http.StatusBadRequest, "invalid_request", "Kiểm tra địa chỉ, model và khóa API. Khi đổi địa chỉ, cần thay hoặc xóa khóa cũ.")
+				} else {
+					writeError(w, http.StatusInternalServerError, "settings_failed", "Không lưu được cấu hình AI.")
+				}
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, ai.Settings())
 	}
 }

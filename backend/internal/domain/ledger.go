@@ -1,6 +1,20 @@
 package domain
 
-import "github.com/google/uuid"
+import (
+	"fmt"
+
+	"github.com/google/uuid"
+)
+
+const MaxSplitCount = 1000
+
+// ExpenseShare assigns the owner one of the extra dong when division is uneven.
+func ExpenseShare(total int64, people int) (int64, error) {
+	if people < 2 || people > MaxSplitCount || total < int64(people) {
+		return 0, fmt.Errorf("%w: invalid receipt total or split count", ErrInvalidInput)
+	}
+	return 1 + (total-1)/int64(people), nil
+}
 
 // MonthlyCashflowPoint holds confirmed integer VND income and expense totals for a YYYY-MM month.
 type MonthlyCashflowPoint struct {

@@ -1,3 +1,5 @@
+import { TransactionImages } from './TransactionImages';
+import { compressReceiptImages } from '../lib/imageCompress';
 import { useState, type FormEvent } from 'react';
 import type { Category, Transaction, TransactionType } from '../types/api';
 import { ApiError, deleteTransaction, updateTransaction } from '../lib/api';
@@ -11,7 +13,8 @@ import {
   toVietnamDateTimeLocalValue,
 } from '../lib/format';
 import { AlertIcon, CheckIcon, CloseIcon, EditIcon, TrashIcon } from './Icons';
-import { ReceiptImagePreview } from './ReceiptImagePreview';
+import { personalAmount, ReceiptSplit } from './ReceiptSplit';
+import { ReceiptGallery } from './ReceiptImagePreview';
 
 interface TransactionDetailsProps {
   transaction: Transaction;
@@ -26,9 +29,11 @@ interface TransactionDetailsProps {
 export function TransactionDetails({
   transaction, categories, savingEdit, setSavingEdit, onClose, onUpdated, onDeleted,
 }: TransactionDetailsProps) {
+  const [files, setFiles] = useState<File[]>([]);
   const [editing, setEditing] = useState(false);
   const [editType, setEditType] = useState<TransactionType>('expense');
   const [editAmount, setEditAmount] = useState<string>('');
+  const [people, setPeople] = useState<string | null>(null);
   const [editCategoryId, setEditCategoryId] = useState<string>('');
   const [editMerchant, setEditMerchant] = useState<string>('');
   const [editCounterpartyBank, setEditCounterpartyBank] = useState<string>('');
@@ -39,8 +44,10 @@ export function TransactionDetails({
   const [confirmingDelete, setConfirmingDelete] = useState<boolean>(false);
 
   const startEditing = () => {
+    setFiles([]);
     setEditType(transaction.type);
-    setEditAmount(String(transaction.amountVnd));
+    setEditAmount(String(transaction.receiptTotalVnd ?? transaction.amountVnd));
+    setPeople(transaction.receiptTotalVnd ? String(transaction.splitCount) : null);
     setEditCategoryId(transaction.categoryId ?? '');
     setEditMerchant(transaction.merchantOrCounterparty);
     setEditCounterpartyBank(transaction.counterpartyBank ?? '');
@@ -71,12 +78,20 @@ export function TransactionDetails({
       return;
     }
 
+    const split = editType === 'expense' ? people : null;
+    const share = personalAmount(parsedAmount, split);
+    if (share === null) {
+      setEditError('Kiểm tra lại số người chia hóa đơn.');
+      return;
+    }
     setSavingEdit(true);
     try {
       const wasDraft = transaction.status === 'draft_ai';
       const resp = await updateTransaction(transaction.id, {
         type: editType,
-        amountVnd: parsedAmount,
+        amountVnd: share,
+        splitCount: transaction.attachmentId && (split !== null || transaction.receiptTotalVnd) ? Number(split ?? 1) : undefined,
+        receiptTotalVnd: split !== null ? parsedAmount : undefined,
         categoryId: editCategoryId ? editCategoryId : null,
         merchantOrCounterparty: editMerchant.trim(),
         counterpartyBank: editCounterpartyBank.trim(),
@@ -84,12 +99,13 @@ export function TransactionDetails({
         note: editNote.trim(),
         occurredAt: fromVietnamDateTimeLocalValue(editOccurredAt),
         ...(confirmDraft && wasDraft ? { status: 'confirmed' as const } : {}),
-      });
+      }, await compressReceiptImages(files));
+      setFiles([]);
 
       onUpdated(resp.transaction);
       setEditing(false);
     } catch (err) {
-      setEditError(err instanceof ApiError ? err.message : 'Không thể cập nhật giao dịch.');
+      setEditError(err instanceof Error ? err.message : 'Không thể cập nhật giao dịch.');
     } finally {
       setSavingEdit(false);
     }
@@ -183,6 +199,7 @@ export function TransactionDetails({
             </dd>
           </div>
           {[
+            ['Chia đều', transaction.receiptTotalVnd && `${formatVnd(transaction.receiptTotalVnd)} · ${transaction.splitCount} người`],
             ['Nơi chi / Đối tác', transaction.merchantOrCounterparty],
             ['Danh mục', categories.find(c => c.id === transaction.categoryId)?.name ?? 'Chưa phân loại'],
             ['Tài khoản đối tác', formatCounterpartyAccount(transaction.counterpartyBank, transaction.counterpartyAccount)],
@@ -201,8 +218,9 @@ export function TransactionDetails({
           <span className="text-[13.5px] font-semibold text-[#4E4557]">
             Ảnh biên lai đính kèm
           </span>
-          <ReceiptImagePreview
-            attachmentId={transaction.attachmentId}
+          <ReceiptGallery
+            key={transaction.id}
+            ids={transaction.attachmentIds ?? [transaction.attachmentId]}
             compact
             alt={`Ảnh biên lai của ${transaction.merchantOrCounterparty || 'giao dịch'}`}
           />
@@ -235,7 +253,7 @@ export function TransactionDetails({
           </div>
 
           <label className="flex flex-col gap-1.5">
-            <span className="text-[13.5px] font-semibold text-[#4E4557]">Số tiền (VND)</span>
+            <span className="text-[13.5px] font-semibold text-[#4E4557]">{people !== null && editType === 'expense' ? 'Tổng hóa đơn (VND)' : 'Số tiền (VND)'}</span>
             <input
               type="text"
               inputMode="numeric"
@@ -247,10 +265,16 @@ export function TransactionDetails({
             />
             <span className="bb-num text-[12.5px] text-[#6B6175]">
               {parsedEditPreview !== null
-                ? formatSignedVnd(parsedEditPreview, editType)
+                ? people !== null && editType === 'expense'
+                  ? formatVnd(parsedEditPreview)
+                  : formatSignedVnd(parsedEditPreview, editType)
                 : 'Nhập số nguyên dương > 0'}
             </span>
           </label>
+
+          {transaction.attachmentId && editType === 'expense' && (
+            <ReceiptSplit people={people} onChange={setPeople} total={parsedEditPreview} disabled={savingEdit} />
+          )}
 
           <label className="flex flex-col gap-1.5">
             <span className="text-[13.5px] font-semibold text-[#4E4557]">Danh mục</span>
@@ -336,6 +360,9 @@ export function TransactionDetails({
               disabled={savingEdit}
             />
           </label>
+
+          <TransactionImages files={files} onChange={setFiles} disabled={savingEdit}
+            existing={transaction.attachmentIds?.length ?? (transaction.attachmentId ? 1 : 0)} />
 
           <div className="flex flex-col gap-2 pt-1">
             <button

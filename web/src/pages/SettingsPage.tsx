@@ -24,6 +24,7 @@ import {
 import { getInitials } from '../lib/format';
 import { parseReminderTime } from '../lib/reminderTime';
 import { SettingsGroup, ReminderTimeFields } from '../components/SettingsLayout';
+import { AISettingsPanel } from '../components/AISettingsPanel';
 import { SettingsSurface } from '../components/SettingsSurface';
 import { AdminSettings } from './AdminSettings';
 import './SettingsPage.css';
@@ -671,6 +672,7 @@ export default function SettingsPage({
 
       </SettingsGroup>
     ),
+    ai: user.role === 'admin' && <AISettingsPanel onNotify={onNotify} />,
     connection: (
       <SettingsGroup title="Kết nối máy chủ" value={health?.dbConnected ? 'Đã kết nối' : 'Kiểm tra kết nối'} icon={<ServerIcon />}>
         <section className="bb-card flex flex-col gap-4 p-5">

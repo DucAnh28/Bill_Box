@@ -31,54 +31,74 @@ func NewReceiptRepo(store *Store) *ReceiptRepo {
 	return &ReceiptRepo{store: store}
 }
 
-func (r *ReceiptRepo) CreateAttachmentAndJob(
-	ctx context.Context,
-	userID domain.UserID,
-	att domain.Attachment,
-	job domain.ReceiptJob,
-) (domain.Attachment, domain.ReceiptJob, error) {
+const attachmentColumns = "id, user_id, storage_state, local_rel_path, drive_file_id, mime_type, byte_size, sha256, created_at, synced_at, purged_local_at"
+
+func collectAttachments(rows pgx.Rows) ([]domain.Attachment, error) {
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Attachment, error) { return scanAttachment(row) })
+}
+
+func insertAttachments(ctx context.Context, userID domain.UserID, tx pgx.Tx, atts []domain.Attachment, parent *uuid.UUID, existing int) ([]domain.Attachment, error) {
+	if len(atts) == 0 || len(atts)+existing > storage.MaxReceiptImages {
+		return nil, fmt.Errorf("%w: Mỗi giao dịch tối đa 5 ảnh.", domain.ErrInvalidInput)
+	}
+	values := make([]string, len(atts))
+	args := []any{userID}
+	for i, a := range atts {
+		if i == 1 && existing == 0 {
+			parent = &atts[0].ID
+		}
+		n := len(args)
+		args = append(args, a.ID, a.LocalRelPath, a.MimeType, a.ByteSize, a.SHA256, parent, existing+i+1)
+		values[i] = fmt.Sprintf("($1,$%d,'hot_local',$%d,$%d,$%d,$%d,$%d,$%d)", n+1, n+2, n+3, n+4, n+5, n+6, n+7)
+	}
+	rows, err := tx.Query(ctx, `
+        WITH inserted AS (
+            INSERT INTO attachments (
+                user_id, id, storage_state, local_rel_path, mime_type,
+                byte_size, sha256, receipt_parent_id, receipt_position
+            )
+            VALUES `+strings.Join(values, ",")+`
+            RETURNING `+attachmentColumns+`, receipt_position
+        )
+        SELECT `+attachmentColumns+` FROM inserted ORDER BY receipt_position`, args...)
+	if err != nil {
+		return nil, err
+	}
+	created, err := collectAttachments(rows)
+	if err != nil {
+		return nil, fmt.Errorf("insert receipt images: %w", err)
+	}
+	return created, nil
+}
+
+func (r *ReceiptRepo) CreateAttachmentsAndJob(ctx context.Context, userID domain.UserID, atts []domain.Attachment, job domain.ReceiptJob) ([]domain.Attachment, domain.ReceiptJob, error) {
 	tx, err := r.store.Pool.Begin(ctx)
 	if err != nil {
-		return domain.Attachment{}, domain.ReceiptJob{}, fmt.Errorf("begin create attachment+job tx: %w", err)
+		return nil, domain.ReceiptJob{}, err
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer tx.Rollback(ctx)
 
-	attID := att.ID
-	if attID == uuid.Nil {
-		attID = uuid.New()
-	}
-	jobID := job.ID
-	if jobID == uuid.Nil {
-		jobID = uuid.New()
-	}
-
-	createdAtt, err := scanAttachment(tx.QueryRow(ctx, `
-		INSERT INTO attachments (id, user_id, storage_state, local_rel_path, drive_file_id, mime_type, byte_size, sha256)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		RETURNING id, user_id, storage_state, local_rel_path, drive_file_id, mime_type, byte_size, sha256, created_at, synced_at, purged_local_at
-	`, attID, userID, string(domain.AttachmentStorageHotLocal), att.LocalRelPath, att.DriveFileID, att.MimeType, att.ByteSize, att.SHA256))
+	created, err := insertAttachments(ctx, userID, tx, atts, nil, 0)
 	if err != nil {
-		return domain.Attachment{}, domain.ReceiptJob{}, fmt.Errorf("insert attachment: %w", err)
+		return nil, domain.ReceiptJob{}, err
 	}
-
-	createdJob, err := scanReceiptJob(tx.QueryRow(ctx, `
-		INSERT INTO receipt_jobs (id, user_id, attachment_id, status, error_message, attempts)
-		VALUES ($1, $2, $3, 'pending', '', 0)
-		RETURNING id, user_id, attachment_id, transaction_id, status, error_message, attempts, created_at, updated_at
-	`, jobID, userID, createdAtt.ID))
+	queued, err := scanReceiptJob(tx.QueryRow(ctx, `
+        INSERT INTO receipt_jobs (id,user_id,attachment_id,status,split_count,ai_destination)
+        VALUES ($1,$2,$3,'pending',$4,$5)
+        RETURNING id, user_id, attachment_id, transaction_id, status, error_message, attempts, created_at, updated_at, split_count, ai_destination
+    `, job.ID, userID, created[0].ID, job.SplitCount, job.AIDestination))
 	if err != nil {
-		return domain.Attachment{}, domain.ReceiptJob{}, fmt.Errorf("insert receipt job: %w", err)
+		return nil, domain.ReceiptJob{}, fmt.Errorf("insert receipt job: %w", err)
 	}
-
 	if err := tx.Commit(ctx); err != nil {
-		return domain.Attachment{}, domain.ReceiptJob{}, fmt.Errorf("commit create attachment+job tx: %w", err)
+		return nil, domain.ReceiptJob{}, err
 	}
-	return createdAtt, createdJob, nil
+	return created, queued, nil
 }
 
 func (r *ReceiptRepo) ListReceiptJobs(ctx context.Context, userID domain.UserID, limit int) ([]domain.ReceiptJob, error) {
 	rows, err := r.store.Pool.Query(ctx, `
-		SELECT id, user_id, attachment_id, transaction_id, status, error_message, attempts, created_at, updated_at
+		SELECT id, user_id, attachment_id, transaction_id, status, error_message, attempts, created_at, updated_at, split_count, ai_destination
 		FROM receipt_jobs
 		WHERE user_id = $1
 		ORDER BY created_at DESC, id DESC
@@ -105,7 +125,7 @@ func (r *ReceiptRepo) ListReceiptJobs(ctx context.Context, userID domain.UserID,
 
 func (r *ReceiptRepo) GetReceiptJob(ctx context.Context, userID domain.UserID, jobID uuid.UUID) (domain.ReceiptJob, error) {
 	row := r.store.Pool.QueryRow(ctx, `
-		SELECT id, user_id, attachment_id, transaction_id, status, error_message, attempts, created_at, updated_at
+		SELECT id, user_id, attachment_id, transaction_id, status, error_message, attempts, created_at, updated_at, split_count, ai_destination
 		FROM receipt_jobs
 		WHERE user_id = $1 AND id = $2
 	`, userID, jobID)
@@ -136,45 +156,49 @@ func (r *ReceiptRepo) ClearFailedJobs(ctx context.Context, userID domain.UserID)
 	if err != nil || count == 0 {
 		return 0, err
 	}
+	if err := queueUnusedAttachments(ctx, userID, tx, attachmentIDs); err != nil {
+		return 0, err
+	}
+	return count, tx.Commit(ctx)
+}
+
+func queueUnusedAttachments(ctx context.Context, userID domain.UserID, tx pgx.Tx, attachmentIDs string) error {
 	// An inserting FK holds a key-share lock. Wait for it first, then check
 	// references using the next READ COMMITTED statement's fresh snapshot.
-	_, err = tx.Exec(ctx, `
-		SELECT id FROM attachments WHERE user_id=$1 AND id=ANY($2::uuid[])
+	_, err := tx.Exec(ctx, `
+		SELECT id FROM attachments WHERE user_id=$1 AND (id=ANY($2::uuid[]) OR receipt_parent_id=ANY($2::uuid[]))
 		ORDER BY id FOR UPDATE
 	`, userID, attachmentIDs)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	_, err = tx.Exec(ctx, `
 		WITH unused AS (
 			DELETE FROM attachments a
-			WHERE a.user_id=$1 AND a.id=ANY($2::uuid[])
-			  AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.attachment_id=a.id)
-			  AND NOT EXISTS (SELECT 1 FROM receipt_jobs j WHERE j.attachment_id=a.id)
+			WHERE a.user_id=$1 AND (a.id=ANY($2::uuid[]) OR a.receipt_parent_id=ANY($2::uuid[]))
+			  AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.user_id=a.user_id AND t.attachment_id IN (a.id, a.receipt_parent_id))
+			  AND NOT EXISTS (SELECT 1 FROM receipt_jobs j WHERE j.user_id=a.user_id AND j.attachment_id IN (a.id, a.receipt_parent_id))
 			RETURNING user_id, id, local_rel_path, drive_file_id
 		)
 		INSERT INTO receipt_file_deletions(user_id, attachment_id, local_rel_path, drive_file_id)
 		SELECT user_id, id, local_rel_path, drive_file_id FROM unused
 		WHERE local_rel_path <> '' OR drive_file_id <> ''
 	`, userID, attachmentIDs)
-	if err != nil {
-		return 0, err
-	}
-	return count, tx.Commit(ctx)
+	return err
 }
 
-func (r *ReceiptRepo) RetryReceiptJob(ctx context.Context, userID domain.UserID, jobID uuid.UUID, maxAttempts int) (domain.ReceiptJob, error) {
+func (r *ReceiptRepo) RetryReceiptJob(ctx context.Context, userID domain.UserID, jobID uuid.UUID, maxAttempts int, destination string) (domain.ReceiptJob, error) {
 	row := r.store.Pool.QueryRow(ctx, `
 		UPDATE receipt_jobs
-		SET status = 'pending',
+		SET status = 'pending', ai_destination=$4,
 		    error_message = '',
 		    updated_at = NOW()
 		WHERE user_id = $1
 		  AND id = $2
 		  AND status = 'failed'
 		  AND attempts < $3
-		RETURNING id, user_id, attachment_id, transaction_id, status, error_message, attempts, created_at, updated_at
-	`, userID, jobID, maxAttempts)
+		RETURNING id, user_id, attachment_id, transaction_id, status, error_message, attempts, created_at, updated_at, split_count, ai_destination
+	`, userID, jobID, maxAttempts, destination)
 
 	j, err := scanReceiptJob(row)
 	if err == nil {
@@ -251,7 +275,7 @@ func (r *ReceiptRepo) ListUserCategories(ctx context.Context, userID domain.User
 
 // ClaimNextPendingJob atomically claims one pending receipt job (attempts < maxAttempts)
 // using FOR UPDATE SKIP LOCKED + UPDATE ... RETURNING inside a short transaction.
-func (r *ReceiptRepo) ClaimNextPendingJob(ctx context.Context, maxAttempts int) (receipt.ClaimedJob, bool, error) {
+func (r *ReceiptRepo) ClaimNextPendingJob(ctx context.Context, maxAttempts int, destination string) (receipt.ClaimedJob, bool, error) {
 	tx, err := r.store.Pool.Begin(ctx)
 	if err != nil {
 		return receipt.ClaimedJob{}, false, fmt.Errorf("begin claim job tx: %w", err)
@@ -269,13 +293,13 @@ func (r *ReceiptRepo) ClaimNextPendingJob(ctx context.Context, maxAttempts int) 
 		)
 		UPDATE receipt_jobs r
 		SET status = 'processing',
-		    attempts = r.attempts + 1,
+		    attempts = r.attempts + CASE WHEN $2::text = '' OR r.ai_destination = $2 THEN 1 ELSE 0 END,
 		    error_message = '',
 		    updated_at = NOW()
 		FROM next_job
 		WHERE r.id = next_job.id
-		RETURNING r.id, r.user_id, r.attachment_id, r.transaction_id, r.status, r.error_message, r.attempts, r.created_at, r.updated_at
-	`, maxAttempts))
+		RETURNING r.id, r.user_id, r.attachment_id, r.transaction_id, r.status, r.error_message, r.attempts, r.created_at, r.updated_at, r.split_count, r.ai_destination
+	`, maxAttempts, destination))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return receipt.ClaimedJob{}, false, nil
 	}
@@ -283,19 +307,26 @@ func (r *ReceiptRepo) ClaimNextPendingJob(ctx context.Context, maxAttempts int) 
 		return receipt.ClaimedJob{}, false, fmt.Errorf("claim pending receipt job: %w", err)
 	}
 
-	att, err := scanAttachment(tx.QueryRow(ctx, `
-		SELECT id, user_id, storage_state, local_rel_path, drive_file_id, mime_type, byte_size, sha256, created_at, synced_at, purged_local_at
-		FROM attachments
-		WHERE user_id = $1 AND id = $2
-	`, job.UserID, job.AttachmentID))
+	rows, err := tx.Query(ctx, `
+        SELECT `+attachmentColumns+` FROM attachments
+        WHERE user_id=$1 AND (id=$2 OR receipt_parent_id=$2)
+        ORDER BY receipt_position NULLS FIRST
+    `, job.UserID, job.AttachmentID)
 	if err != nil {
-		return receipt.ClaimedJob{}, false, fmt.Errorf("load claimed job attachment: %w", err)
+		return receipt.ClaimedJob{}, false, err
+	}
+	atts, err := collectAttachments(rows)
+	if err != nil {
+		return receipt.ClaimedJob{}, false, fmt.Errorf("load claimed job images: %w", err)
+	}
+	if len(atts) == 0 || atts[0].ID != job.AttachmentID {
+		return receipt.ClaimedJob{}, false, domain.ErrNotFound
 	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return receipt.ClaimedJob{}, false, fmt.Errorf("commit claim job tx: %w", err)
 	}
-	return receipt.ClaimedJob{Job: job, Attachment: att}, true, nil
+	return receipt.ClaimedJob{Job: job, Attachments: atts}, true, nil
 }
 
 // CompleteJobWithDraftTransaction inserts the draft_ai transaction and marks the receipt job
@@ -324,9 +355,9 @@ func (r *ReceiptRepo) CompleteJobWithDraftTransaction(
 		"suggestion_source",
 		"note",
 		"occurred_at",
-		"attachment_id",
+		"attachment_id", "split_count", "receipt_total_vnd",
 	}
-	placeholders := []string{"$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$10", "$11"}
+	placeholders := []string{"$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$10", "$11", "$12", "$13"}
 	args := []any{
 		userID,
 		string(txInput.Type),
@@ -338,7 +369,7 @@ func (r *ReceiptRepo) CompleteJobWithDraftTransaction(
 		string(txInput.SuggestionSource),
 		txInput.Note,
 		txInput.OccurredAt.UTC(),
-		txInput.AttachmentID,
+		txInput.AttachmentID, txInput.SplitCount, txInput.ReceiptTotalVND,
 	}
 	if txInput.CategoryID != nil {
 		args = append(args, *txInput.CategoryID)
@@ -367,7 +398,7 @@ func (r *ReceiptRepo) CompleteJobWithDraftTransaction(
 			    error_message = '',
 			    updated_at = NOW()
 			WHERE user_id = $1 AND id = $2
-			RETURNING id, user_id, attachment_id, transaction_id, status, error_message, attempts, created_at, updated_at
+			RETURNING id, user_id, attachment_id, transaction_id, status, error_message, attempts, created_at, updated_at, split_count, ai_destination
 		`, userID, jobID, createdTx.ID, string(aiRawJSON)))
 	} else {
 		updatedJob, err = scanReceiptJob(tx.QueryRow(ctx, `
@@ -378,7 +409,7 @@ func (r *ReceiptRepo) CompleteJobWithDraftTransaction(
 			    error_message = '',
 			    updated_at = NOW()
 			WHERE user_id = $1 AND id = $2
-			RETURNING id, user_id, attachment_id, transaction_id, status, error_message, attempts, created_at, updated_at
+			RETURNING id, user_id, attachment_id, transaction_id, status, error_message, attempts, created_at, updated_at, split_count, ai_destination
 		`, userID, jobID, createdTx.ID))
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -410,7 +441,7 @@ func (r *ReceiptRepo) FailReceiptJob(
 			    ai_raw_json = $4::jsonb,
 			    updated_at = NOW()
 			WHERE user_id = $1 AND id = $2
-			RETURNING id, user_id, attachment_id, transaction_id, status, error_message, attempts, created_at, updated_at
+			RETURNING id, user_id, attachment_id, transaction_id, status, error_message, attempts, created_at, updated_at, split_count, ai_destination
 		`, userID, jobID, errMsg, string(aiRawJSON))
 	} else {
 		row = r.store.Pool.QueryRow(ctx, `
@@ -419,7 +450,7 @@ func (r *ReceiptRepo) FailReceiptJob(
 			    error_message = $3,
 			    updated_at = NOW()
 			WHERE user_id = $1 AND id = $2
-			RETURNING id, user_id, attachment_id, transaction_id, status, error_message, attempts, created_at, updated_at
+			RETURNING id, user_id, attachment_id, transaction_id, status, error_message, attempts, created_at, updated_at, split_count, ai_destination
 		`, userID, jobID, errMsg)
 	}
 
@@ -604,6 +635,7 @@ func scanReceiptJob(row pgx.Row) (domain.ReceiptJob, error) {
 		&j.Attempts,
 		&j.CreatedAt,
 		&j.UpdatedAt,
+		&j.SplitCount, &j.AIDestination,
 	); err != nil {
 		return domain.ReceiptJob{}, err
 	}

@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"sort"
 	"strings"
 	"sync"
@@ -14,6 +17,7 @@ import (
 	"github.com/DucAnh28/Bill_Box/backend/internal/config"
 	"github.com/DucAnh28/Bill_Box/backend/internal/domain"
 	"github.com/DucAnh28/Bill_Box/backend/internal/ledger"
+	"github.com/DucAnh28/Bill_Box/backend/internal/storage"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -215,6 +219,12 @@ func (r *memoryLedgerRepo) CreateTransaction(_ context.Context, userID domain.Us
 		CreatedAt:              now,
 		UpdatedAt:              now,
 	}
+	if len(input.Attachments) > 0 {
+		tx.AttachmentID = &input.Attachments[0].ID
+		for _, a := range input.Attachments {
+			tx.AttachmentIDs = append(tx.AttachmentIDs, a.ID.String())
+		}
+	}
 	r.transactions[tx.ID] = tx
 	return tx, nil
 }
@@ -252,6 +262,13 @@ func (r *memoryLedgerRepo) UpdateTransaction(_ context.Context, userID domain.Us
 	}
 	if input.Status != nil {
 		tx.Status = *input.Status
+	}
+	for _, a := range input.Attachments {
+		tx.AttachmentIDs = append(tx.AttachmentIDs, a.ID.String())
+	}
+	if input.SplitCount != nil {
+		tx.SplitCount = *input.SplitCount
+		tx.ReceiptTotalVND = input.ReceiptTotalVND
 	}
 	tx.UpdatedAt = time.Now().UTC()
 	r.transactions[txID] = tx
@@ -485,7 +502,7 @@ func setupPhase2TestHarness(t *testing.T) (http.Handler, string, string, string)
 	userAToken := inviteMember("usera@billbox.local", "User A")
 	userBToken := inviteMember("userb@billbox.local", "User B")
 
-	ledgerSvc := ledger.NewService(newMemoryLedgerRepo(), ledger.WithClock(func() time.Time { return now }))
+	ledgerSvc := ledger.NewService(newMemoryLedgerRepo(), ledger.WithReceiptStorage(storage.NewLocalFileStore(t.TempDir()), nil), ledger.WithClock(func() time.Time { return now }))
 
 	router := NewRouter(config.Config{DBSchema: "billbox_test"}, Dependencies{
 		DBHealth: stubDBChecker{connected: true},
@@ -953,4 +970,57 @@ func TestTransactionSuggestionsHTTP(t *testing.T) {
 			t.Fatalf("unexpected status or response: %d %s", rec.Code, rec.Body.String())
 		}
 	}
+}
+
+func TestManualReceiptMultipartWrites(t *testing.T) {
+	router, _, owner, other := setupPhase2TestHarness(t)
+	send := func(method, path, token, payload string, images int, want int) domain.Transaction {
+		t.Helper()
+		var body bytes.Buffer
+		form := multipart.NewWriter(&body)
+		if err := form.WriteField("transaction", payload); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < images; i++ {
+			page, err := form.CreateFormFile("file", "page.webp")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := page.Write(sampleWebPFixture()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := form.Close(); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(method, path, &body)
+		req.Header.Set("Content-Type", form.FormDataContentType())
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s: got %d want %d: %s", method, rec.Code, want, rec.Body.String())
+		}
+		var result transactionResponse
+		if want < 300 {
+			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return result.Transaction
+	}
+	path := "/api/v1/transactions"
+	entry := send("POST", path, owner, `{"type":"expense","amountVnd":100000,"occurredAt":"2026-12-16T01:00:00Z"}`, 2, 201)
+	if len(entry.AttachmentIDs) != 2 {
+		t.Fatal("missing manual images")
+	}
+	path += "/" + entry.ID.String()
+	send("PATCH", path, other, "{}", 1, 404)
+	send("PATCH", path, owner, `{"splitCount":3,"receiptTotalVnd":100000,"amountVnd":33333}`, 1, 400)
+	send("PATCH", path, owner, `{"attachmentId":"spoof"}`, 1, 400)
+	entry = send("PATCH", path, owner, `{"splitCount":3,"receiptTotalVnd":100000}`, 3, 200)
+	if len(entry.AttachmentIDs) != 5 || entry.AmountVND != 33334 {
+		t.Fatalf("unexpected shared expense %+v", entry)
+	}
+	send("PATCH", path, owner, "{}", 1, 400)
 }

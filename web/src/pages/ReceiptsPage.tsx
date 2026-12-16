@@ -35,9 +35,11 @@ import {
   parsePositiveVndInput,
   toVietnamDateTimeLocalValue,
 } from '../lib/format';
-import { compressReceiptImage, formatByteSize } from '../lib/imageCompress';
+import { compressReceiptImages, formatByteSize, MAX_RECEIPT_IMAGES } from '../lib/imageCompress';
 import { PiggyBi } from '../components/PiggyBi';
-import { ReceiptImagePreview } from '../components/ReceiptImagePreview';
+import { ReceiptSplit, personalAmount, validPeople } from '../components/ReceiptSplit';
+import { SelectedImages } from '../components/TransactionImages';
+import { ReceiptGallery } from '../components/ReceiptImagePreview';
 import {
   AlertIcon,
   CameraNoteIcon,
@@ -54,8 +56,8 @@ interface ReceiptsPageProps {
   onDraftCountSync: (count: number) => void;
   onNotify: (kind: 'success' | 'error' | 'info', text: string) => void;
   onOpenLedger: () => void;
-  incomingFile?: File | null;
-  onClearIncomingFile?: () => void;
+  incomingFiles?: File[] | null;
+  onClearIncomingFiles?: () => void;
   onRequestCameraCapture?: () => Promise<File | null>;
 }
 
@@ -63,7 +65,6 @@ interface UploadCompressionSummary {
   filename: string;
   originalBytes: number;
   compressedBytes: number;
-  formatLabel: string;
 }
 
 const JOB_STATUS_META: Record<
@@ -93,8 +94,8 @@ export function ReceiptsPage({
   onDraftCountSync,
   onNotify,
   onOpenLedger,
-  incomingFile,
-  onClearIncomingFile,
+  incomingFiles,
+  onClearIncomingFiles,
   onRequestCameraCapture,
 }: ReceiptsPageProps) {
   const [drafts, setDrafts] = useState<Transaction[]>([]);
@@ -106,18 +107,23 @@ export function ReceiptsPage({
   const [uploadStage, setUploadStage] = useState<'idle' | 'compressing' | 'uploading'>('idle');
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadSummary, setUploadSummary] = useState<UploadCompressionSummary | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [scanPeople, setScanPeople] = useState<string | null>(null);
+  const [draftPeople, setDraftPeople] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [jobs, setJobs] = useState<ReceiptJob[]>([]);
   const [jobsLoading, setJobsLoading] = useState<boolean>(true);
   const [jobsError, setJobsError] = useState<string | null>(null);
   const [receiptsUnavailable, setReceiptsUnavailable] = useState<string | null>(null);
+  const [destinationId, setDestinationId] = useState<string>();
+  const [aiConfigured, setAIConfigured] = useState(true);
   const [clearingFailed, setClearingFailed] = useState(false);
   const jobsGeneration = useRef(0);
   const [retryingJobId, setRetryingJobId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const uploadingRef = useRef<boolean>(false);
-  const lastIncomingFileRef = useRef<File | null>(null);
+  const lastIncomingFilesRef = useRef<File[] | null>(null);
   const hasInitializedJobsRef = useRef<boolean>(false);
   const knownSucceededJobIdsRef = useRef<Set<string>>(new Set());
 
@@ -184,6 +190,8 @@ export function ReceiptsPage({
 
         setReceiptsUnavailable(null);
         setJobsError(null);
+        setAIConfigured(resp.aiConfigured !== false);
+        setDestinationId(resp.aiDestination?.id);
         setJobs(resp.jobs);
 
         if (!hasInitializedJobsRef.current) {
@@ -241,7 +249,7 @@ export function ReceiptsPage({
 
   // Poll receipt-jobs every 3000ms ONLY while at least one job is pending or processing.
   useEffect(() => {
-    if (!hasActiveJobs || receiptsUnavailable) return;
+    if (!hasActiveJobs || receiptsUnavailable || !aiConfigured) return;
 
     const controller = new AbortController();
     const timer = window.setInterval(() => {
@@ -252,27 +260,31 @@ export function ReceiptsPage({
       window.clearInterval(timer);
       controller.abort();
     };
-  }, [hasActiveJobs, receiptsUnavailable, loadJobs]);
+  }, [hasActiveJobs, receiptsUnavailable, aiConfigured, loadJobs]);
 
-  const handleUploadFile = useCallback(
-    async (file: File) => {
-      if (uploadingRef.current) return;
+  const handleUpload = useCallback(
+    async (pages: File[], people: string | null) => {
+      if (uploadingRef.current || !pages.length || pages.length > MAX_RECEIPT_IMAGES) return;
+      if (!validPeople(people)) {
+        setUploadError('Kiểm tra lại số người chia hóa đơn.');
+        return;
+      }
       uploadingRef.current = true;
       setUploadError(null);
+      setUploadSummary(null);
       setUploadStage('compressing');
 
       try {
-        const compressed = await compressReceiptImage(file);
-        const formatLabel = compressed.mimeType === 'image/webp' ? 'WebP' : 'JPEG';
-        setUploadSummary({
-          filename: compressed.filename,
-          originalBytes: compressed.originalBytes,
-          compressedBytes: compressed.compressedBytes,
-          formatLabel,
-        });
-
+        const images = await compressReceiptImages(pages);
+        const originalBytes = images.reduce((sum, image) => sum + image.originalBytes, 0);
+        const compressedBytes = images.reduce((sum, image) => sum + image.compressedBytes, 0);
         setUploadStage('uploading');
-        const resp = await uploadReceipt(compressed.blob, compressed.filename);
+        const resp = await uploadReceipt(images, Number(people ?? 1), destinationId);
+        jobsGeneration.current++;
+        setJobsLoading(false);
+        setUploadSummary({ filename: images.length === 1 ? images[0].filename : `${images.length} ảnh · 1 giao dịch`, originalBytes, compressedBytes });
+        setFiles([]);
+        setScanPeople(null);
         hasInitializedJobsRef.current = true;
         setReceiptsUnavailable(null);
         setJobsError(null);
@@ -285,10 +297,16 @@ export function ReceiptsPage({
 
         onNotify(
           'success',
-          `Đã gửi ảnh biên lai (${formatByteSize(compressed.compressedBytes)} ${formatLabel}) lên hàng đợi AI.`,
+          `Đã gửi ${images.length} ảnh để AI đọc một giao dịch.`,
         );
       } catch (err) {
-        if (err instanceof ApiError && (err.code === 'receipts_unavailable' || err.status === 503)) {
+        setFiles(pages);
+        if (err instanceof ApiError && err.code === 'ai_changed') {
+          setUploadError(err.message);
+          void loadJobs();
+        } else if (err instanceof ApiError && err.code === 'ai_unconfigured') {
+          setAIConfigured(false);
+        } else if (err instanceof ApiError && (err.code === 'receipts_unavailable' || err.status === 503)) {
           setReceiptsUnavailable(err.message);
           setUploadError(null);
           onNotify('info', err.message);
@@ -306,31 +324,42 @@ export function ReceiptsPage({
         }
       }
     },
-    [loadDrafts, onNotify],
+    [loadDrafts, loadJobs, onNotify, destinationId],
   );
 
-  // Auto-process incoming receipt file from Android Share Target / Phase 4 hook.
+  function addFiles(incoming: File[]) {
+    if (uploadingRef.current || !incoming.length) return;
+    setUploadSummary(null);
+    if (incoming.length + files.length > MAX_RECEIPT_IMAGES) {
+      setUploadError('Mỗi giao dịch tối đa 5 ảnh. Hãy chọn lại hoặc bỏ bớt ảnh.');
+      return;
+    }
+    setUploadError(null);
+    setFiles([...files, ...incoming]);
+  }
+
+  // Keep single-image Android shares automatic unless a batch is being composed.
   useEffect(() => {
-    if (!incomingFile || lastIncomingFileRef.current === incomingFile) return;
-    lastIncomingFileRef.current = incomingFile;
-    onClearIncomingFile?.();
-    void handleUploadFile(incomingFile);
-  }, [incomingFile, onClearIncomingFile, handleUploadFile]);
+    if (!incomingFiles || lastIncomingFilesRef.current === incomingFiles || uploadStage !== 'idle' || jobsLoading) return;
+    lastIncomingFilesRef.current = incomingFiles;
+    onClearIncomingFiles?.();
+    if (!aiConfigured || jobsError || receiptsUnavailable ||
+        incomingFiles.length > 1 || files.length || scanPeople !== null) {
+      addFiles(incomingFiles);
+    } else {
+      void handleUpload(incomingFiles, null);
+    }
+  }, [incomingFiles, onClearIncomingFiles, handleUpload, uploadStage, files, scanPeople, aiConfigured, jobsLoading, jobsError, receiptsUnavailable]);
 
   const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file) {
-      void handleUploadFile(file);
-    }
+    addFiles(Array.from(event.target.files ?? []));
+    event.target.value = '';
   };
 
   const handleDropZoneDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setIsDragging(false);
-    const file = event.dataTransfer.files?.[0];
-    if (file) {
-      void handleUploadFile(file);
-    }
+    addFiles(Array.from(event.dataTransfer.files));
   };
 
   const handleCameraCapture = async () => {
@@ -338,7 +367,7 @@ export function ReceiptsPage({
     try {
       const captured = await onRequestCameraCapture();
       if (captured) {
-        void handleUploadFile(captured);
+        addFiles([captured]);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Không thể mở máy ảnh chụp hóa đơn lúc này.';
@@ -351,10 +380,11 @@ export function ReceiptsPage({
     if (retryingJobId) return;
     setRetryingJobId(jobId);
     try {
-      const resp = await retryReceiptJob(jobId);
+      const resp = await retryReceiptJob(jobId, destinationId);
       setJobs((prev) => prev.map((item) => (item.id === resp.job.id ? resp.job : item)));
       onNotify('info', 'Đã đưa biên lai vào hàng đợi AI để thử đọc lại.');
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'ai_changed') void loadJobs();
       const msg = err instanceof ApiError ? err.message : 'Không thể thử lại tác vụ AI lúc này.';
       onNotify('error', msg);
     } finally {
@@ -396,7 +426,8 @@ export function ReceiptsPage({
   useEffect(() => {
     if (!activeDraft) return;
     setTxType(activeDraft.type);
-    setAmountInput(String(activeDraft.amountVnd));
+    setAmountInput(String(activeDraft.receiptTotalVnd ?? activeDraft.amountVnd));
+    setDraftPeople(activeDraft.receiptTotalVnd ? String(activeDraft.splitCount) : null);
     setCategoryId(activeDraft.categoryId ?? '');
     setMerchant(activeDraft.merchantOrCounterparty);
     setCounterpartyBank(activeDraft.counterpartyBank ?? '');
@@ -409,7 +440,7 @@ export function ReceiptsPage({
     bankManualRef.current = false;
     setFormError(null);
     setConfirmingDelete(false);
-  }, [activeDraft]);
+  }, [activeDraft?.id, activeDraft?.updatedAt]);
 
   // Lookup counterparty rule when editing or filling STK in the draft review form.
   useEffect(() => {
@@ -503,11 +534,19 @@ export function ReceiptsPage({
       return;
     }
 
+    const split = txType === 'expense' ? draftPeople : null;
+    const share = personalAmount(parsedAmount, split);
+    if (share === null) {
+      setFormError('Kiểm tra lại số người chia hóa đơn.');
+      return;
+    }
     setSaving(true);
     try {
       await updateTransaction(activeDraft.id, {
         type: txType,
-        amountVnd: parsedAmount,
+        amountVnd: share,
+        splitCount: activeDraft.attachmentId && (split !== null || activeDraft.receiptTotalVnd) ? Number(split ?? 1) : undefined,
+        receiptTotalVnd: split !== null ? parsedAmount : undefined,
         categoryId: categoryId || null,
         merchantOrCounterparty: merchant.trim(),
         counterpartyBank: counterpartyBank.trim(),
@@ -526,7 +565,7 @@ export function ReceiptsPage({
       }
       onNotify(
         'success',
-        `Đã xác nhận giao dịch ${formatVnd(parsedAmount)} vào sổ chính thức.`,
+        `Đã xác nhận giao dịch ${formatVnd(share)} vào sổ chính thức.`,
       );
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Không thể xác nhận nháp lúc này.';
@@ -596,8 +635,7 @@ export function ReceiptsPage({
               Tải ảnh biên lai AI
             </h2>
             <p className="mt-0.5 text-[13.5px] text-[#6B6175]">
-              Chọn hoặc kéo thả ảnh hóa đơn, ảnh chụp chuyển khoản (WebP, PNG, JPEG). Trình duyệt tự nén
-              trước khi gửi để AI tạo phiếu nháp.
+              Chọn từ 1 đến 5 ảnh của cùng một giao dịch. AI sẽ đọc tất cả ảnh và tạo một bản nháp.
             </p>
           </div>
           {activeJobsCount > 0 && (
@@ -608,6 +646,11 @@ export function ReceiptsPage({
           )}
         </div>
 
+        {!aiConfigured && (
+          <p role="status" className="rounded-xl bg-draft-soft p-3 text-[14px] text-draft">
+            Quản trị viên cần thiết lập <strong>AI đọc hóa đơn</strong> trong Cài đặt. Bạn vẫn có thể ghi và đính kèm ảnh trong Sổ giao dịch.
+          </p>
+        )}
         {receiptsUnavailable && (
           <div
             role="status"
@@ -624,6 +667,7 @@ export function ReceiptsPage({
         <input
           ref={fileInputRef}
           type="file"
+          multiple
           accept="image/webp,image/png,image/jpeg"
           onChange={handleFileInputChange}
           className="sr-only"
@@ -633,7 +677,7 @@ export function ReceiptsPage({
         <div
           onDragOver={(event) => {
             event.preventDefault();
-            if (uploadStage === 'idle') setIsDragging(true);
+            if (uploadStage === 'idle' && files.length < MAX_RECEIPT_IMAGES) setIsDragging(true);
           }}
           onDragLeave={(event) => {
             event.preventDefault();
@@ -646,7 +690,7 @@ export function ReceiptsPage({
               : 'border-[#DDD2C3] bg-[#F5F0E8]/70'
           }`}
         >
-          <div className="flex min-w-0 items-center gap-3">
+          <div className={files.length ? 'hidden' : 'flex min-w-0 items-center gap-3'}>
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FFFFFF] text-[#B0574C] shadow-[0_3px_0_rgba(59,42,74,0.06)]">
               <UploadIcon size={20} />
             </div>
@@ -659,17 +703,20 @@ export function ReceiptsPage({
                     : 'Kéo thả ảnh hóa đơn vào đây hoặc chọn từ máy'}
               </p>
               <p className="mt-0.5 text-[13px] text-[#6B6175]">
-                Tối đa 10 MB · Tự động thu gọn ≤ 1600px và chuyển WebP/JPEG
+                WebP, PNG, JPEG · Tổng tối đa 10 MB sau nén
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-2 shrink-0">
+          {files.length > 0 && <span className="text-[14px] font-semibold">
+            {files.length}/{MAX_RECEIPT_IMAGES} ảnh · Tối đa 10 MB sau nén
+          </span>}
+          {files.length < MAX_RECEIPT_IMAGES && <div className="flex min-w-0 flex-wrap items-center justify-center gap-2">
             <button
               type="button"
               disabled={uploadStage !== 'idle'}
               onClick={() => fileInputRef.current?.click()}
-              className="bb-btn-primary min-h-[42px] px-4 py-2 text-[14px]"
+              className="bb-btn-primary min-h-11 px-4 py-2 text-[14px]"
             >
               <UploadIcon size={16} />
               <span>
@@ -677,7 +724,7 @@ export function ReceiptsPage({
                   ? 'Đang nén ảnh...'
                   : uploadStage === 'uploading'
                     ? 'Đang tải lên...'
-                    : 'Chọn ảnh biên lai'}
+                    : files.length ? 'Thêm ảnh' : 'Chọn ảnh biên lai'}
               </span>
             </button>
 
@@ -686,13 +733,26 @@ export function ReceiptsPage({
                 type="button"
                 disabled={uploadStage !== 'idle'}
                 onClick={() => void handleCameraCapture()}
-                className="bb-btn-secondary min-h-[42px] px-4 py-2 text-[14px]"
+                className="bb-btn-secondary min-h-11 px-4 py-2 text-[14px]"
               >
                 <CameraNoteIcon size={16} />
                 <span>Chụp hóa đơn</span>
               </button>
             )}
-          </div>
+          </div>}
+        </div>
+
+        <SelectedImages files={files} disabled={uploadStage !== 'idle'}
+          onChange={next => { setFiles(next); setUploadError(null); }} />
+        <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
+          <ReceiptSplit people={scanPeople} onChange={setScanPeople} disabled={uploadStage !== 'idle'} />
+          {files.length > 0 && (
+            <button type="button" className="bb-btn-primary min-h-12 px-5 text-[15px] sm:justify-self-end"
+              onClick={() => void handleUpload(files, scanPeople)}
+              disabled={!aiConfigured || jobsLoading || uploadStage !== 'idle' || !validPeople(scanPeople)}>
+              {uploadStage === 'idle' ? `Quét ${files.length} ảnh cho 1 giao dịch` : 'Đang gửi ảnh…'}
+            </button>
+          )}
         </div>
 
         {uploadSummary && (
@@ -703,7 +763,7 @@ export function ReceiptsPage({
             </span>
             <span className="bb-num shrink-0 font-bold text-[#2F7559]">
               {formatByteSize(uploadSummary.originalBytes)} →{' '}
-              {formatByteSize(uploadSummary.compressedBytes)} {uploadSummary.formatLabel}
+              {formatByteSize(uploadSummary.compressedBytes)}
             </span>
           </div>
         )}
@@ -784,6 +844,7 @@ export function ReceiptsPage({
                         >
                           {statusMeta.label}
                         </span>
+                        {job.splitCount && job.splitCount > 1 && <span className="text-[13px] font-semibold">Chia {job.splitCount} người</span>}
                         <span className="bb-num text-[12.5px] font-semibold text-[#6B6175]">
                           Lần thử {job.attempts}/3
                         </span>
@@ -807,7 +868,7 @@ export function ReceiptsPage({
                         {canRetry ? (
                           <button
                             type="button"
-                            disabled={clearingFailed || isRetrying || retryingJobId !== null}
+                            disabled={!aiConfigured || clearingFailed || retryingJobId !== null}
                             onClick={() => void handleRetryJob(job.id)}
                             className="bb-btn-secondary min-h-[38px] px-3.5 py-1.5 text-[13px]"
                           >
@@ -1028,8 +1089,9 @@ export function ReceiptsPage({
                     <span className="text-[13.5px] font-semibold text-[#4E4557]">
                       Ảnh biên lai gốc
                     </span>
-                    <ReceiptImagePreview
-                      attachmentId={activeDraft.attachmentId}
+                    <ReceiptGallery
+                      key={activeDraft.id}
+                      ids={activeDraft.attachmentIds ?? [activeDraft.attachmentId]}
                       alt={`Ảnh biên lai của ${activeDraft.merchantOrCounterparty || 'giao dịch nháp AI'}`}
                     />
                   </div>
@@ -1073,7 +1135,7 @@ export function ReceiptsPage({
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <label className="flex flex-col gap-1.5">
                     <span className="text-[13.5px] font-semibold text-[#4E4557]">
-                      Số tiền (số nguyên VND)
+                      {draftPeople !== null && txType === 'expense' ? 'Tổng hóa đơn (VND)' : 'Số tiền (số nguyên VND)'}
                     </span>
                     <input
                       type="text"
@@ -1087,7 +1149,9 @@ export function ReceiptsPage({
                     />
                     <span className="bb-num text-[12.5px] font-medium text-[#6B6175]">
                       {parsedPreviewAmount !== null
-                        ? `Hiển thị: ${txType === 'income' ? '+' : '-'}${formatVnd(parsedPreviewAmount)}`
+                        ? draftPeople !== null && txType === 'expense'
+                          ? formatVnd(parsedPreviewAmount)
+                          : `${txType === 'income' ? '+' : '-'}${formatVnd(parsedPreviewAmount)}`
                         : 'Nhập số nguyên dương > 0'}
                     </span>
                   </label>
@@ -1112,6 +1176,10 @@ export function ReceiptsPage({
                     </select>
                   </label>
                 </div>
+
+                {txType === 'expense' && activeDraft.attachmentId && (
+                  <ReceiptSplit people={draftPeople} onChange={setDraftPeople} total={parsedPreviewAmount} disabled={saving} />
+                )}
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <label className="flex flex-col gap-1.5">
@@ -1240,7 +1308,7 @@ export function ReceiptsPage({
 
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || (txType === 'expense' && !validPeople(draftPeople, parsedPreviewAmount ?? 0))}
                   className="bb-btn-primary mt-1 min-h-[48px] w-full px-5 py-3 text-[15px]"
                 >
                   <CheckIcon size={18} />

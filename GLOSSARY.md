@@ -27,7 +27,7 @@ A user-owned label used to group income or expense transactions.
 - **Uniqueness:** `(user_id, type, lower(name))` is unique per user.
 
 ### `Transaction`
-A single monetary inflow or outflow owned by exactly one `User`.
+A single monetary inflow or outflow owned by exactly one `User`. For a shared expense, `receipt_total_vnd` holds the full bill, `split_count` includes the owner and `amount_vnd` holds the owner's share rounded up to a whole đồng. Otherwise `split_count` is 1 and the receipt total is null.
 - **Fields:** `id` (`UUID`), `user_id` (`UUID -> users.id`), `category_id` (nullable `UUID -> categories.id`), `type`, `status`, `amount_vnd` (`BIGINT > 0`), `merchant_or_counterparty`, `note`, `occurred_at` (`TIMESTAMPTZ`), `attachment_id` (nullable `UUID -> attachments.id`), `created_at`, `updated_at`.
 - **`TransactionType` enum:**
   - `income` — Money received (salary, refund, transfer in).
@@ -37,16 +37,18 @@ A single monetary inflow or outflow owned by exactly one `User`.
   - `confirmed` — Entered manually or approved by the user; included in confirmed totals/reports.
 
 ### `ReceiptJob`
-An asynchronous AI extraction task created when a user uploads a bank-transfer screenshot or paper receipt image.
+An asynchronous AI extraction task for one transaction with one to five ordered images. Retries retain the images and requested split count.
 - **Fields:** `id` (`UUID`), `user_id` (`UUID -> users.id`), `attachment_id` (`UUID -> attachments.id`), `transaction_id` (nullable `UUID -> transactions.id`), `status`, `ai_raw_json` (`JSONB`), `error_message`, `attempts`, `created_at`, `updated_at`.
 - **`ReceiptJobStatus` state machine:**
   - `pending` → Initial state right after upload; queued for worker processing.
-  - `processing` → Worker is calling `ReceiptAiProvider` (`9router` OpenAI-compatible vision API).
+  - `processing` → Worker is calling `ReceiptAiProvider` (configured OpenAI-compatible vision API).
   - `succeeded` → Extraction valid; creates a `draft_ai` `Transaction` linked to the `Attachment`.
   - `failed` → Extraction failed or returned invalid payload; error recorded for user retry or manual entry.
 
 ### `Attachment`
-Metadata tracking a user's uploaded WebP receipt image across the hybrid local NVMe hot cache and Google Drive cold storage.
+The job and transaction retain the first attachment ID. Subsequent images reference it via `receipt_parent_id` with unique `receipt_position` values from 2 through 5. Each file has its own storage lifecycle.
+
+Metadata tracking one of a user's uploaded receipt images across the hybrid local NVMe hot cache and Google Drive cold storage.
 - **Fields:** `id` (`UUID`), `user_id` (`UUID -> users.id`), `storage_state`, `local_rel_path` (relative path under `UPLOAD_DIR`), `drive_file_id` (Google Drive file ID after sync), `mime_type` (typically `image/webp`), `byte_size` (`BIGINT > 0`), `sha256`, `created_at`, `synced_at`, `purged_local_at`.
 - **`AttachmentStorageState` state machine:**
   - `hot_local` — Stored on HomeServer NVMe (`UPLOAD_DIR`); pending background upload to Google Drive.

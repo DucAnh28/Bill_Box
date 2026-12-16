@@ -218,8 +218,8 @@ export function OverviewPage({
             Duyệt {draftCount} giao dịch nháp AI <ArrowRightIcon size={16} />
           </button>
         )}
-        <details className="monthly-more">
-          <summary>Chi tiết báo cáo <ChevronRightIcon size={16} /></summary>
+        <section className="monthly-more" aria-labelledby="report-details">
+          <h2 id="report-details" className="font-display text-[20px] font-bold">Chi tiết báo cáo</h2>
           <div className="grid min-w-0 gap-4 pt-3">
             {/* Charts Row: 6-month Cashflow + Expense by Category */}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -559,7 +559,7 @@ export function OverviewPage({
               </div>
             </footer>
           </div>
-        </details>
+        </section>
       </div>
     </div>
   );

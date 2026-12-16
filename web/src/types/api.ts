@@ -102,6 +102,9 @@ export interface Transaction {
   note: string;
   occurredAt: string;
   attachmentId?: string;
+  attachmentIds?: string[];
+  splitCount?: number;
+  receiptTotalVnd?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -133,6 +136,7 @@ export interface CounterpartyRuleLookupResponse {
 }
 
 export interface ReceiptJob {
+  splitCount?: number;
   id: string;
   userId: string;
   attachmentId: string;
@@ -198,11 +202,20 @@ export interface DashboardSummaryResponse {
 }
 
 export interface UploadReceiptResponse {
+  attachments?: Attachment[];
   attachment: Attachment;
   job: ReceiptJob;
 }
 
+export interface AIDestination {
+  id: string;
+  origin: string;
+  model: string;
+}
+
 export interface ReceiptJobsResponse {
+  aiDestination?: AIDestination;
+  aiConfigured?: boolean;
   jobs: ReceiptJob[];
 }
 

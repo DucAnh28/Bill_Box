@@ -1,3 +1,5 @@
+import { TransactionImages } from '../components/TransactionImages';
+import { compressReceiptImages } from '../lib/imageCompress';
 import { groupJournal, journalTotal } from '../lib/journal';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type {
@@ -93,6 +95,7 @@ export function LedgerPage({
   const [newOccurredAt, setNewOccurredAt] = useState<string>(() => toVietnamDateTimeLocalValue());
   const [newNote, setNewNote] = useState<string>('');
   const [createError, setCreateError] = useState<string | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [creating, setCreating] = useState<boolean>(false);
 
   // Detail inspector state
@@ -272,6 +275,7 @@ export function LedgerPage({
 
   const handleToggleCreateForm = () => {
     if (!showCreateForm) {
+      setFiles([]);
       setNewOccurredAt(toVietnamDateTimeLocalValue());
       setCreateError(null);
     }
@@ -328,7 +332,8 @@ export function LedgerPage({
         note: newNote.trim(),
         occurredAt: fromVietnamDateTimeLocalValue(newOccurredAt),
         status: 'confirmed',
-      });
+      }, await compressReceiptImages(files));
+      setFiles([]);
 
       if (suggestionApplied.current && !categoryManualRef.current) setNewCategoryId('');
       suggestionApplied.current = false;
@@ -349,7 +354,7 @@ export function LedgerPage({
       onNotify('success', `Đã ghi giao dịch ${formatSignedVnd(parsedAmount, newType)} vào sổ.`);
       void loadFirstPage();
     } catch (err) {
-      setCreateError(err instanceof ApiError ? err.message : 'Không thể lưu giao dịch.');
+      setCreateError(err instanceof Error ? err.message : 'Không thể lưu giao dịch.');
     } finally {
       setCreating(false);
     }
@@ -369,6 +374,7 @@ export function LedgerPage({
           <button
             type="button"
             onClick={handleToggleCreateForm}
+            disabled={creating}
             className="bb-btn-primary min-h-[44px] px-5 py-2.5 text-[14px]"
           >
             {showCreateForm ? <CloseIcon size={16} /> : <PlusIcon size={16} />}
@@ -697,6 +703,8 @@ export function LedgerPage({
               )}
             </div>
           )}
+
+          <TransactionImages files={files} onChange={setFiles} disabled={creating} />
 
           <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
             <button

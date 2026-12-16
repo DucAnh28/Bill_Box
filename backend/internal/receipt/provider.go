@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/DucAnh28/Bill_Box/backend/internal/domain"
+	"github.com/DucAnh28/Bill_Box/backend/internal/storage"
 )
 
 const (
@@ -25,10 +26,15 @@ const (
 	maxCategoryHintRunes = 60
 )
 
+type Image struct {
+	Bytes    []byte
+	MimeType string
+}
+
 // ReceiptAiProvider abstracts AI receipt extraction (9router vision API in production,
 // deterministic stubs in unit tests).
 type ReceiptAiProvider interface {
-	Extract(ctx context.Context, imageBytes []byte, mimeType string, categories []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error)
+	Extract(ctx context.Context, images []Image, categories []domain.Category) (domain.ReceiptExtractionResult, json.RawMessage, error)
 }
 
 // ParseExtractionJSON extracts and validates a ReceiptExtractionResult from raw LLM text,
@@ -172,7 +178,10 @@ type NineRouterProvider struct {
 // NewNineRouterProvider constructs a NineRouterProvider.
 func NewNineRouterProvider(baseURL, model, apiKey string, client *http.Client) *NineRouterProvider {
 	if client == nil {
-		client = &http.Client{Timeout: defaultAIHTTPTimeout}
+		client = &http.Client{
+			Timeout:       defaultAIHTTPTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 	}
 	return &NineRouterProvider{
 		BaseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
@@ -184,22 +193,30 @@ func NewNineRouterProvider(baseURL, model, apiKey string, client *http.Client) *
 
 func (p *NineRouterProvider) Extract(
 	ctx context.Context,
-	imageBytes []byte,
-	mimeType string,
+	images []Image,
 	categories []domain.Category,
 ) (domain.ReceiptExtractionResult, json.RawMessage, error) {
 	if p.BaseURL == "" || p.Model == "" {
 		return domain.ReceiptExtractionResult{}, nil, fmt.Errorf("%w: AI provider base URL or model is not configured", domain.ErrAIExtractionFailed)
 	}
-	if len(imageBytes) == 0 {
-		return domain.ReceiptExtractionResult{}, nil, fmt.Errorf("%w: empty receipt image", domain.ErrAIExtractionFailed)
-	}
-	if strings.TrimSpace(mimeType) == "" {
-		mimeType = "image/webp"
+	if len(images) == 0 || len(images) > storage.MaxReceiptImages {
+		return domain.ReceiptExtractionResult{}, nil, fmt.Errorf("%w: invalid number of receipt images", domain.ErrAIExtractionFailed)
 	}
 
 	endpoint := p.BaseURL + "/chat/completions"
-	dataURL := "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(imageBytes)
+	contentParts := []map[string]any{{
+		"type": "text",
+		"text": "Tất cả ảnh thuộc cùng một giao dịch. Đọc các trang và đối chiếu ảnh hóa đơn với ảnh thanh toán. Chỉ lấy tổng tiền của cả giao dịch một lần, không cộng trùng, không chia tiền. Trả về đúng 1 JSON object.",
+	}}
+	for _, img := range images {
+		if len(img.Bytes) == 0 {
+			return domain.ReceiptExtractionResult{}, nil, fmt.Errorf("%w: empty receipt image", domain.ErrAIExtractionFailed)
+		}
+		dataURL := "data:" + img.MimeType + ";base64," + base64.StdEncoding.EncodeToString(img.Bytes)
+		contentParts = append(contentParts, map[string]any{
+			"type": "image_url", "image_url": map[string]string{"url": dataURL},
+		})
+	}
 
 	reqPayload := map[string]any{
 		"model":       p.Model,
@@ -211,19 +228,8 @@ func (p *NineRouterProvider) Extract(
 				"content": buildExtractionSystemPrompt(categories),
 			},
 			{
-				"role": "user",
-				"content": []map[string]any{
-					{
-						"type": "text",
-						"text": "Trích xuất thông tin giao dịch từ ảnh hóa đơn / chuyển khoản này và chỉ trả về đúng 1 JSON object hợp lệ.",
-					},
-					{
-						"type": "image_url",
-						"image_url": map[string]string{
-							"url": dataURL,
-						},
-					},
-				},
+				"role":    "user",
+				"content": contentParts,
 			},
 		},
 	}
@@ -244,11 +250,10 @@ func (p *NineRouterProvider) Extract(
 
 	resp, err := p.HTTPClient.Do(req)
 	if err != nil {
-		safeErr := sanitizeProviderText(err.Error(), p.APIKey)
 		if p.Logf != nil {
-			p.Logf("receipt ai: request to %s failed: %s", endpoint, safeErr)
+			p.Logf("receipt AI request failed")
 		}
-		return domain.ReceiptExtractionResult{}, nil, fmt.Errorf("%w: AI gateway request failed: %s", domain.ErrAIExtractionFailed, safeErr)
+		return domain.ReceiptExtractionResult{}, nil, fmt.Errorf("%w: AI gateway request failed", domain.ErrAIExtractionFailed)
 	}
 	defer resp.Body.Close()
 
@@ -258,11 +263,10 @@ func (p *NineRouterProvider) Extract(
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		safeBody := sanitizeProviderText(string(respBody), p.APIKey)
 		if p.Logf != nil {
-			p.Logf("receipt ai: gateway %s returned HTTP %d: %s", endpoint, resp.StatusCode, safeBody)
+			p.Logf("receipt AI returned HTTP %d", resp.StatusCode)
 		}
-		return domain.ReceiptExtractionResult{}, nil, fmt.Errorf("%w: AI gateway HTTP %d: %s", domain.ErrAIExtractionFailed, resp.StatusCode, safeBody)
+		return domain.ReceiptExtractionResult{}, nil, fmt.Errorf("%w: AI gateway HTTP %d", domain.ErrAIExtractionFailed, resp.StatusCode)
 	}
 
 	content, err := extractChatCompletionContent(respBody)
@@ -270,6 +274,10 @@ func (p *NineRouterProvider) Extract(
 		return domain.ReceiptExtractionResult{}, nil, fmt.Errorf("%w: %v", domain.ErrAIExtractionFailed, err)
 	}
 
+	// An upstream response can echo request headers. Never persist a reflected key.
+	if p.APIKey != "" && strings.Contains(content, p.APIKey) {
+		return domain.ReceiptExtractionResult{}, nil, fmt.Errorf("%w: unsafe AI response", domain.ErrAIExtractionFailed)
+	}
 	return ParseExtractionJSON(content)
 }
 
@@ -367,20 +375,6 @@ func stripMarkdownCodeFence(raw string) string {
 		body = body[:closing]
 	}
 	return strings.TrimSpace(body)
-}
-
-func sanitizeProviderText(text, apiKey string) string {
-	sanitized := strings.TrimSpace(text)
-	if apiKey != "" {
-		sanitized = strings.ReplaceAll(sanitized, apiKey, "[REDACTED]")
-	}
-	if idx := strings.Index(sanitized, "data:image/"); idx >= 0 {
-		sanitized = sanitized[:idx] + "[IMAGE_DATA_REDACTED]"
-	}
-	if len(sanitized) > 280 {
-		sanitized = sanitized[:280] + "..."
-	}
-	return sanitized
 }
 
 func truncateRunes(s string, maxRunes int) string {

@@ -197,7 +197,7 @@ func (s *LocalFileStore) Save(userID domain.UserID, attachmentID uuid.UUID, data
 		return StoredFile{}, err
 	}
 
-	if err := writeFileAtomic(fullPath, data); err != nil {
+	if err := WriteFileAtomic(fullPath, data); err != nil {
 		return StoredFile{}, fmt.Errorf("write local receipt: %w", err)
 	}
 
@@ -241,7 +241,8 @@ func (s *LocalFileStore) Delete(relPath string) error {
 	return nil
 }
 
-func writeFileAtomic(destPath string, data []byte) error {
+// WriteFileAtomic replaces a private server file only after the complete write succeeds.
+func WriteFileAtomic(destPath string, data []byte) error {
 	dir := filepath.Dir(destPath)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create upload directory: %w", err)
@@ -280,4 +281,43 @@ func writeFileAtomic(destPath string, data []byte) error {
 	}
 	cleanup = false
 	return nil
+}
+
+const MaxReceiptImages = 5
+
+func (s *LocalFileStore) SaveReceiptImages(userID domain.UserID, pages [][]byte) ([]domain.Attachment, error) {
+	if s == nil {
+		return nil, domain.ErrAttachmentUnavailable
+	}
+	if len(pages) == 0 || len(pages) > MaxReceiptImages {
+		return nil, fmt.Errorf("%w: expected 1 to 5 receipt images", domain.ErrInvalidInput)
+	}
+	atts := make([]domain.Attachment, 0, len(pages))
+
+	remaining := MaxReceiptBytes
+	for _, page := range pages {
+		remaining -= int64(len(page))
+		if remaining < 0 {
+			s.DiscardReceiptImages(atts)
+			return nil, domain.ErrPayloadTooLarge
+		}
+		id := uuid.New()
+		stored, err := s.Save(userID, id, page)
+		if err != nil {
+			s.DiscardReceiptImages(atts)
+			return nil, err
+		}
+		atts = append(atts, domain.Attachment{
+			ID: id, UserID: userID, StorageState: domain.AttachmentStorageHotLocal,
+			LocalRelPath: stored.RelPath, MimeType: stored.MimeType,
+			ByteSize: stored.ByteSize, SHA256: stored.SHA256,
+		})
+	}
+	return atts, nil
+}
+
+func (s *LocalFileStore) DiscardReceiptImages(atts []domain.Attachment) {
+	for _, att := range atts {
+		_ = s.Delete(att.LocalRelPath)
+	}
 }

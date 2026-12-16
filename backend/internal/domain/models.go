@@ -121,6 +121,9 @@ type Transaction struct {
 	SuggestionSource       SuggestionSource  `json:"suggestionSource,omitempty"`
 	Note                   string            `json:"note"`
 	OccurredAt             time.Time         `json:"occurredAt"`
+	AttachmentIDs          []string          `json:"attachmentIds,omitempty"`
+	SplitCount             int               `json:"splitCount"`
+	ReceiptTotalVND        *int64            `json:"receiptTotalVnd,omitempty"`
 	AttachmentID           *uuid.UUID        `json:"attachmentId,omitempty"`
 	CreatedAt              time.Time         `json:"createdAt"`
 	UpdatedAt              time.Time         `json:"updatedAt"`
@@ -142,6 +145,8 @@ type CounterpartyRule struct {
 }
 
 type ReceiptJob struct {
+	AIDestination string           `json:"-"`
+	SplitCount    int              `json:"splitCount"`
 	ID            uuid.UUID        `json:"id"`
 	UserID        UserID           `json:"userId"`
 	AttachmentID  uuid.UUID        `json:"attachmentId"`
