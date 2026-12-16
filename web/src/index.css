@@ -19,7 +19,31 @@
   padding-bottom: env(safe-area-inset-bottom);
 }
 .ledger-detail-panel::backdrop { background: rgb(58 49 66 / 45%); }
-html:has(.ledger-detail-panel:modal) { overflow: hidden; }
+html:has(.ledger-detail-panel:modal, .receipt-lightbox:modal) { overflow: hidden; }
+
+.receipt-lightbox::backdrop { background: rgb(58 49 66 / 80%); }
+.receipt-lightbox {
+  margin: auto;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  background: transparent;
+  color: var(--bb-ink);
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+.receipt-lightbox[open] {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+}
+
+.receipt-lightbox img { transition: translate 180ms ease-out; }
+.receipt-lightbox img:active { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .receipt-lightbox img { transition: none; }
+}
 
 @theme {
   --color-canvas: #FAF7F2;
