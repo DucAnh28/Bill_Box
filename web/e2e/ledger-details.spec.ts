@@ -87,6 +87,7 @@ test('ledger entries open read-only and discard edits until explicitly saved', a
     await panel.getByRole('button', { name: 'Phóng to ảnh biên lai' }).click();
     const zoom = page.getByRole('dialog', { name: 'Xem ảnh biên lai phóng to' });
     await expect(zoom).toBeVisible();
+    await expect(zoom.getByRole('button', { name: /Ảnh trước|Ảnh tiếp theo/ })).toHaveCount(0);
     if (android) await page.evaluate(() => window.dispatchEvent(new Event('backButton')));
     else await page.keyboard.press('Escape');
     await expect(zoom).toBeHidden();

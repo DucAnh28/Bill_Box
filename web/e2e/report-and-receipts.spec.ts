@@ -143,6 +143,13 @@ test('five pages make one shared expense and members have no server AI controls'
   expect(uploads[0]).toMatch(/name="splitCount"\s+3/);
   await page.getByRole('button', { name: 'Ảnh 5 trên 5' }).click();
   await expect(page.getByRole('button', { name: 'Ảnh 5 trên 5' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Phóng to ảnh biên lai' }).click();
+  const zoom = page.getByRole('dialog', { name: 'Xem ảnh biên lai phóng to' });
+  await expect(zoom.getByRole('button', { name: 'Ảnh tiếp theo' })).toBeDisabled();
+  await page.keyboard.press('ArrowLeft');
+  await expect(zoom).toContainText('4 / 5');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Ảnh 4 trên 5' })).toHaveAttribute('aria-pressed', 'true');
   await review.getByRole('button', { name: 'Tự trả toàn bộ' }).click();
   await expect(review.getByPlaceholder('65000')).toHaveValue('100000');
   await review.getByRole('button', { name: 'Chia đều' }).click();
@@ -155,6 +162,71 @@ test('five pages make one shared expense and members have no server AI controls'
   await review.getByRole('button', { name: /Xác nhận vào sổ/ }).click();
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0]).toMatchObject({ status: 'confirmed', amountVnd: 33334, receiptTotalVnd: 100000, splitCount: 3 });
+});
+
+test('enlarged receipts swipe both ways without leaving the edit or losing the selected page', async ({ page }) => {
+  await openApp(page);
+  const entry = {
+    id: 'pair', type: 'expense', status: 'confirmed', amountVnd: 85000,
+    merchantOrCounterparty: 'Cà phê Mây · Hóa đơn và chuyển khoản', note: '', occurredAt: '2026-12-12T05:00:00Z',
+    attachmentId: 'receipt', attachmentIds: ['receipt', 'payment'],
+  };
+  await page.route('**/api/v1/transactions?*', route => route.fulfill({ json: { transactions: [entry] } }));
+  let failPayment = true;
+  await page.route('**/api/v1/attachments/*/file', route => {
+    const payment = route.request().url().endsWith('/payment/file');
+    if (payment && failPayment) {
+      failPayment = false;
+      return route.fulfill({ status: 503, json: { message: 'Ảnh tạm thời không khả dụng' } });
+    }
+    return route.fulfill({ contentType: 'image/svg+xml',
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="${payment ? 320 : 400}" height="550"><rect width="100%" height="100%" fill="white"/></svg>` });
+  });
+  await page.getByRole('button', { name: /^Sổ (giao dịch|thu chi)$/ }).click();
+  await page.getByText(entry.merchantOrCounterparty, { exact: true }).filter({ visible: true }).first().click();
+  const panel = page.getByRole('dialog', { name: 'Chi tiết giao dịch' });
+  await panel.getByRole('button', { name: 'Sửa', exact: true }).click();
+  await panel.getByLabel('Ghi chú').fill('Đang sửa');
+  const open = panel.getByRole('button', { name: 'Phóng to ảnh biên lai' });
+  await open.click();
+  const zoom = page.getByRole('dialog', { name: 'Xem ảnh biên lai phóng to' });
+  const prev = zoom.getByRole('button', { name: 'Ảnh trước' });
+  const next = zoom.getByRole('button', { name: 'Ảnh tiếp theo' });
+  const shown = zoom.getByRole('img');
+  const swipe = async (dx: number, dy = 0) => {
+    const box = (await shown.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 5 });
+    await page.mouse.up();
+  };
+  await expect(prev).toBeDisabled();
+  expect(await zoom.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await swipe(100);
+  await swipe(-12);
+  await swipe(-60, 100);
+  await expect(zoom).toContainText('1 / 2');
+  await swipe(-110);
+  await expect(zoom.getByRole('alert')).toBeVisible();
+  await expect(next).toBeDisabled();
+  await zoom.getByRole('button', { name: 'Tải lại ảnh' }).click();
+  await expect(shown).toHaveJSProperty('naturalWidth', 320);
+  await swipe(110);
+  await expect(shown).toHaveJSProperty('naturalWidth', 400);
+  await next.click();
+  await expect(shown).toHaveJSProperty('naturalWidth', 320);
+  await page.keyboard.press('ArrowRight');
+  await expect(zoom).toContainText('2 / 2');
+  await zoom.getByRole('button', { name: 'Đóng' }).click();
+  await expect(panel.getByLabel('Ghi chú')).toHaveValue('Đang sửa');
+  await expect(panel.getByRole('button', { name: 'Ảnh 2 trên 2' })).toHaveAttribute('aria-pressed', 'true');
+  await open.click();
+  await expect(zoom).toContainText('2 / 2');
+  await prev.click();
+  await page.keyboard.press('Escape');
+  await expect(panel.getByRole('button', { name: 'Ảnh 1 trên 2' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('manual entry and edit append images without sending them to AI', async ({ page }) => {
