@@ -21,7 +21,12 @@ export function LedgerDetailPanel({ children, onClose }: { children: ReactNode; 
 
   return (
     <dialog ref={ref} aria-label="Chi tiết giao dịch" className="ledger-detail-panel"
-      onCancel={event => { event.preventDefault(); onClose(); }}
+      onCancel={event => {
+        // Cancelling the file picker also bubbles a cancel event to the dialog.
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        onClose();
+      }}
       onClick={event => {
         if (event.target === ref.current && ref.current.matches(':modal')) onClose();
       }}>
