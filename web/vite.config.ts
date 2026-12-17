@@ -4,6 +4,8 @@ import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // A2UI 0.17 relies on ZodEffects and Zod 3 schema metadata for bindings.
+  resolve: { alias: [{ find: /^zod$/, replacement: 'zod/v3' }] },
   server: {
     port: 5173,
     proxy: {

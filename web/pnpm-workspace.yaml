@@ -1,0 +1,10 @@
+overrides:
+  # Capacitor CLI 7 uses tar.extract. The patched tar branch requires Node 22.
+  '@capacitor/cli@7>tar': 8.1.9
+  # Keep A2UI on the same Zod package as the app. Vite selects its v3 entry point.
+  '@a2ui/react@0.17.0>zod': 4.6.7
+  '@a2ui/web_core@0.17.0>zod': 4.6.7
+
+# The platform binary comes from the locked optional dependency.
+allowBuilds:
+  esbuild: false
