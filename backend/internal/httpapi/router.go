@@ -77,11 +77,14 @@ func NewRouter(cfg config.Config, deps Dependencies) http.Handler {
 			v1.Get("/app/version", handleGetAppVersion(appVersion))
 
 			v1.Post("/auth/login", handleLogin(deps.Auth))
+			v1.Post("/auth/biometric/login", handleBiometricLogin(deps.Auth))
 			v1.Post("/auth/accept-invite", handleAcceptInvite(deps.Auth))
 
 			v1.Group(func(authed chi.Router) {
 				authed.Use(requireAuth(deps.Auth))
 				authed.Get("/auth/me", handleMe())
+				authed.Post("/auth/biometric/enroll", handleBiometricEnroll(deps.Auth))
+				authed.Delete("/auth/biometric/{id}", handleBiometricRevoke(deps.Auth))
 				authed.Route("/deposits", func(r chi.Router) { depositRoutes(r, deps.Deposits) })
 
 				authed.Group(func(ledgerGroup chi.Router) {

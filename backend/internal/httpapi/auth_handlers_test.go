@@ -22,17 +22,19 @@ import (
 )
 
 type memoryAuthRepo struct {
-	mu         sync.Mutex
-	users      map[uuid.UUID]domain.User
-	invites    map[uuid.UUID]domain.UserInvite
-	categories map[uuid.UUID][]domain.DefaultCategorySpec
+	mu                sync.Mutex
+	users             map[uuid.UUID]domain.User
+	invites           map[uuid.UUID]domain.UserInvite
+	categories        map[uuid.UUID][]domain.DefaultCategorySpec
+	biometricSessions map[uuid.UUID]domain.BiometricSession
 }
 
 func newMemoryAuthRepo() *memoryAuthRepo {
 	return &memoryAuthRepo{
-		users:      make(map[uuid.UUID]domain.User),
-		invites:    make(map[uuid.UUID]domain.UserInvite),
-		categories: make(map[uuid.UUID][]domain.DefaultCategorySpec),
+		users:             make(map[uuid.UUID]domain.User),
+		invites:           make(map[uuid.UUID]domain.UserInvite),
+		categories:        make(map[uuid.UUID][]domain.DefaultCategorySpec),
+		biometricSessions: make(map[uuid.UUID]domain.BiometricSession),
 	}
 }
 
@@ -219,6 +221,92 @@ func (r *memoryAuthRepo) AcceptInviteAndCreateUser(
 		return u, nil
 	}
 	return domain.User{}, domain.ErrInviteInvalid
+}
+
+func (r *memoryAuthRepo) CreateBiometricSession(
+	_ context.Context,
+	userID domain.UserID,
+	tokenHash, deviceLabel string,
+	now, expiresAt time.Time,
+	maxPerUser int,
+) (domain.BiometricSession, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	nowUTC := now.UTC()
+	for id, s := range r.biometricSessions {
+		if s.UserID == userID && !s.ExpiresAt.After(nowUTC) {
+			delete(r.biometricSessions, id)
+		}
+	}
+	sess := domain.BiometricSession{
+		ID:          uuid.New(),
+		UserID:      userID,
+		TokenHash:   tokenHash,
+		DeviceLabel: deviceLabel,
+		ExpiresAt:   expiresAt.UTC(),
+		LastUsedAt:  nowUTC,
+		CreatedAt:   nowUTC,
+	}
+	r.biometricSessions[sess.ID] = sess
+	if maxPerUser > 0 {
+		var owned []domain.BiometricSession
+		for _, s := range r.biometricSessions {
+			if s.UserID == userID {
+				owned = append(owned, s)
+			}
+		}
+		for len(owned) > maxPerUser {
+			oldestIdx := 0
+			for i := 1; i < len(owned); i++ {
+				if owned[i].LastUsedAt.Before(owned[oldestIdx].LastUsedAt) {
+					oldestIdx = i
+				}
+			}
+			delete(r.biometricSessions, owned[oldestIdx].ID)
+			owned = append(owned[:oldestIdx], owned[oldestIdx+1:]...)
+		}
+	}
+	return sess, nil
+}
+
+func (r *memoryAuthRepo) ConsumeBiometricSession(
+	_ context.Context,
+	tokenHash string,
+	now, nextExpiresAt time.Time,
+) (domain.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	nowUTC := now.UTC()
+	for id, s := range r.biometricSessions {
+		if s.TokenHash != tokenHash {
+			continue
+		}
+		if !s.ExpiresAt.After(nowUTC) {
+			delete(r.biometricSessions, id)
+			return domain.User{}, domain.ErrUnauthorized
+		}
+		u, ok := r.users[s.UserID]
+		if !ok {
+			return domain.User{}, domain.ErrUnauthorized
+		}
+		if u.Status != domain.UserStatusActive {
+			return domain.User{}, domain.ErrAccountDisabled
+		}
+		s.LastUsedAt = nowUTC
+		s.ExpiresAt = nextExpiresAt.UTC()
+		r.biometricSessions[id] = s
+		return u, nil
+	}
+	return domain.User{}, domain.ErrUnauthorized
+}
+
+func (r *memoryAuthRepo) DeleteBiometricSession(_ context.Context, userID domain.UserID, sessionID uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if s, ok := r.biometricSessions[sessionID]; ok && s.UserID == userID {
+		delete(r.biometricSessions, sessionID)
+	}
+	return nil
 }
 
 type mockMailer struct {
@@ -545,5 +633,88 @@ func TestAuthUnavailableReturns503WhenUnconfigured(t *testing.T) {
 	rec = doJSONRequest(t, router, http.MethodGet, "/api/v1/auth/me", "some-token", nil)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 on unconfigured /auth/me, got %d", rec.Code)
+	}
+}
+
+func TestBiometricHTTPFlowAndTenantIsolation(t *testing.T) {
+	router, repo, mail, _, _ := setupPhase1TestHarness(t)
+
+	// 1. Admin logs in and enrolls a biometric device token -> 201 Created.
+	rec := doJSONRequest(t, router, http.MethodPost, "/api/v1/auth/login", "", map[string]string{
+		"email":    "admin@billbox.local",
+		"password": "AdminPass123!",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin login: %d", rec.Code)
+	}
+	var adminSess authSessionResponse
+	_ = json.NewDecoder(rec.Body).Decode(&adminSess)
+
+	rec = doJSONRequest(t, router, http.MethodPost, "/api/v1/auth/biometric/enroll", adminSess.Token, map[string]string{
+		"deviceLabel": "Android APK",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 on biometric enroll, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "tokenHash") {
+		t.Fatalf("enroll response leaked tokenHash: %s", rec.Body.String())
+	}
+	var enrolled biometricEnrollResponse
+	if err := json.NewDecoder(rec.Body).Decode(&enrolled); err != nil {
+		t.Fatalf("decode enroll response: %v", err)
+	}
+	if enrolled.SessionID == uuid.Nil || enrolled.BiometricToken == "" {
+		t.Fatalf("unexpected enroll payload: %+v", enrolled)
+	}
+
+	// 2. Public /auth/biometric/login exchanges token for a valid JWT usable on /auth/me.
+	rec = doJSONRequest(t, router, http.MethodPost, "/api/v1/auth/biometric/login", "", map[string]string{
+		"biometricToken": enrolled.BiometricToken,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on biometric login, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var bioSess authSessionResponse
+	_ = json.NewDecoder(rec.Body).Decode(&bioSess)
+	if bioSess.User.ID != adminSess.User.ID || bioSess.Token == "" {
+		t.Fatalf("unexpected biometric login response: %+v", bioSess)
+	}
+	if rec := doJSONRequest(t, router, http.MethodGet, "/api/v1/auth/me", bioSess.Token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /auth/me with biometric JWT, got %d", rec.Code)
+	}
+
+	// 3. Another user cannot revoke admin's biometric session.
+	_ = doJSONRequest(t, router, http.MethodPost, "/api/v1/admin/invites", adminSess.Token, map[string]string{
+		"email": "member-bio@example.com",
+	})
+	rec = doJSONRequest(t, router, http.MethodPost, "/api/v1/auth/accept-invite", "", map[string]string{
+		"token":       mail.LastToken(),
+		"displayName": "Member Bio",
+		"password":    "MemberPass123!",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("accept invite: %d", rec.Code)
+	}
+	var memberSess authSessionResponse
+	_ = json.NewDecoder(rec.Body).Decode(&memberSess)
+
+	rec = doJSONRequest(t, router, http.MethodDelete, "/api/v1/auth/biometric/"+enrolled.SessionID.String(), memberSess.Token, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("expected idempotent 204 on cross-tenant delete, got %d", rec.Code)
+	}
+	if _, ok := repo.biometricSessions[enrolled.SessionID]; !ok {
+		t.Fatalf("cross-tenant delete must not remove admin's biometric session")
+	}
+
+	// 4. Owner revokes session -> 204 and subsequent biometric login returns 401.
+	rec = doJSONRequest(t, router, http.MethodDelete, "/api/v1/auth/biometric/"+enrolled.SessionID.String(), adminSess.Token, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 on owner biometric delete, got %d", rec.Code)
+	}
+	rec = doJSONRequest(t, router, http.MethodPost, "/api/v1/auth/biometric/login", "", map[string]string{
+		"biometricToken": enrolled.BiometricToken,
+	})
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 after biometric revoke, got %d", rec.Code)
 	}
 }

@@ -83,6 +83,16 @@ type UserInvite struct {
 	CreatedAt  time.Time  `json:"createdAt"`
 }
 
+type BiometricSession struct {
+	ID          uuid.UUID `json:"id"`
+	UserID      UserID    `json:"userId"`
+	TokenHash   string    `json:"-"`
+	DeviceLabel string    `json:"deviceLabel"`
+	ExpiresAt   time.Time `json:"expiresAt"`
+	LastUsedAt  time.Time `json:"lastUsedAt"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
 type Category struct {
 	ID        uuid.UUID       `json:"id"`
 	UserID    UserID          `json:"userId"`

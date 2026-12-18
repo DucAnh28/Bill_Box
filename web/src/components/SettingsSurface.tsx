@@ -3,7 +3,7 @@ import { A2uiSurface, createComponentImplementation } from '@a2ui/react';
 import { Catalog, MessageProcessor } from '@a2ui/web_core';
 import { z } from 'zod';
 
-const panelId = z.enum(['profile', 'reminder', 'categories', 'ai', 'connection', 'updates', 'administration', 'logout', 'admin']);
+const panelId = z.enum(['profile', 'biometric', 'reminder', 'categories', 'ai', 'connection', 'updates', 'administration', 'logout', 'admin']);
 type PanelId = z.infer<typeof panelId>;
 type Panels = Partial<Record<PanelId, ReactNode>>;
 const PanelsContext = createContext<Panels>({});
@@ -19,7 +19,7 @@ const layout = createComponentImplementation({
 const catalog = new Catalog('https://billbox.local/catalog/settings/v1', '1.0', [layout], []);
 const processor = new MessageProcessor([catalog]);
 const screens = {
-  personal: ['profile', 'reminder', 'categories', 'ai', 'connection', 'updates', 'administration', 'logout'],
+  personal: ['profile', 'biometric', 'reminder', 'categories', 'ai', 'connection', 'updates', 'administration', 'logout'],
   admin: ['admin'],
 } satisfies Record<string, PanelId[]>;
 

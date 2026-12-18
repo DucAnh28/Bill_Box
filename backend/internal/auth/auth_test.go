@@ -111,17 +111,19 @@ func TestInviteTokenAndEmailNormalization(t *testing.T) {
 }
 
 type stubRepo struct {
-	mu         sync.Mutex
-	users      map[uuid.UUID]domain.User
-	invites    map[uuid.UUID]domain.UserInvite
-	categories map[uuid.UUID][]domain.DefaultCategorySpec
+	mu                sync.Mutex
+	users             map[uuid.UUID]domain.User
+	invites           map[uuid.UUID]domain.UserInvite
+	categories        map[uuid.UUID][]domain.DefaultCategorySpec
+	biometricSessions map[uuid.UUID]domain.BiometricSession
 }
 
 func newStubRepo() *stubRepo {
 	return &stubRepo{
-		users:      make(map[uuid.UUID]domain.User),
-		invites:    make(map[uuid.UUID]domain.UserInvite),
-		categories: make(map[uuid.UUID][]domain.DefaultCategorySpec),
+		users:             make(map[uuid.UUID]domain.User),
+		invites:           make(map[uuid.UUID]domain.UserInvite),
+		categories:        make(map[uuid.UUID][]domain.DefaultCategorySpec),
+		biometricSessions: make(map[uuid.UUID]domain.BiometricSession),
 	}
 }
 
@@ -299,6 +301,92 @@ func (r *stubRepo) AcceptInviteAndCreateUser(
 	return domain.User{}, domain.ErrInviteInvalid
 }
 
+func (r *stubRepo) CreateBiometricSession(
+	_ context.Context,
+	userID domain.UserID,
+	tokenHash, deviceLabel string,
+	now, expiresAt time.Time,
+	maxPerUser int,
+) (domain.BiometricSession, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	nowUTC := now.UTC()
+	for id, s := range r.biometricSessions {
+		if s.UserID == userID && !s.ExpiresAt.After(nowUTC) {
+			delete(r.biometricSessions, id)
+		}
+	}
+	sess := domain.BiometricSession{
+		ID:          uuid.New(),
+		UserID:      userID,
+		TokenHash:   tokenHash,
+		DeviceLabel: deviceLabel,
+		ExpiresAt:   expiresAt.UTC(),
+		LastUsedAt:  nowUTC,
+		CreatedAt:   nowUTC,
+	}
+	r.biometricSessions[sess.ID] = sess
+	if maxPerUser > 0 {
+		var owned []domain.BiometricSession
+		for _, s := range r.biometricSessions {
+			if s.UserID == userID {
+				owned = append(owned, s)
+			}
+		}
+		for len(owned) > maxPerUser {
+			oldestIdx := 0
+			for i := 1; i < len(owned); i++ {
+				if owned[i].LastUsedAt.Before(owned[oldestIdx].LastUsedAt) {
+					oldestIdx = i
+				}
+			}
+			delete(r.biometricSessions, owned[oldestIdx].ID)
+			owned = append(owned[:oldestIdx], owned[oldestIdx+1:]...)
+		}
+	}
+	return sess, nil
+}
+
+func (r *stubRepo) ConsumeBiometricSession(
+	_ context.Context,
+	tokenHash string,
+	now, nextExpiresAt time.Time,
+) (domain.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	nowUTC := now.UTC()
+	for id, s := range r.biometricSessions {
+		if s.TokenHash != tokenHash {
+			continue
+		}
+		if !s.ExpiresAt.After(nowUTC) {
+			delete(r.biometricSessions, id)
+			return domain.User{}, domain.ErrUnauthorized
+		}
+		u, ok := r.users[s.UserID]
+		if !ok {
+			return domain.User{}, domain.ErrUnauthorized
+		}
+		if u.Status != domain.UserStatusActive {
+			return domain.User{}, domain.ErrAccountDisabled
+		}
+		s.LastUsedAt = nowUTC
+		s.ExpiresAt = nextExpiresAt.UTC()
+		r.biometricSessions[id] = s
+		return u, nil
+	}
+	return domain.User{}, domain.ErrUnauthorized
+}
+
+func (r *stubRepo) DeleteBiometricSession(_ context.Context, userID domain.UserID, sessionID uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if s, ok := r.biometricSessions[sessionID]; ok && s.UserID == userID {
+		delete(r.biometricSessions, sessionID)
+	}
+	return nil
+}
+
 type spyMailer struct {
 	sent []mailer.InviteEmail
 	err  error
@@ -361,5 +449,107 @@ func TestServiceBootstrapInviteAndGuards(t *testing.T) {
 	}
 	if len(repo.invites) != 0 {
 		t.Fatalf("expected pending invite to roll back on mail error, got %d", len(repo.invites))
+	}
+}
+
+func TestBiometricEnrollLoginSlidingExpiryDisableAndCap(t *testing.T) {
+	ctx := context.Background()
+	repo := newStubRepo()
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+
+	tm, err := NewTokenManager("secret-key-at-least-16-chars", 7*24*time.Hour)
+	if err != nil {
+		t.Fatalf("NewTokenManager: %v", err)
+	}
+	tm.now = func() time.Time { return now }
+
+	svc := NewService(repo, tm, &spyMailer{}, "https://billbox.example.com",
+		WithBcryptCost(bcrypt.MinCost),
+		WithClock(func() time.Time { return now }),
+	)
+
+	if err := svc.EnsureBootstrapAdmin(ctx, "owner@example.com", "Owner", "OwnerPass123!"); err != nil {
+		t.Fatalf("EnsureBootstrapAdmin: %v", err)
+	}
+	owner, err := repo.GetUserByEmail(ctx, "owner@example.com")
+	if err != nil {
+		t.Fatalf("GetUserByEmail: %v", err)
+	}
+	otherPassHash, _ := HashPasswordWithCost("OtherPass123!", bcrypt.MinCost)
+	other, err := repo.CreateUserWithDefaultCategories(ctx, uuid.New(), "other@example.com", "Other", otherPassHash, domain.RoleMember, nil)
+	if err != nil {
+		t.Fatalf("create other user: %v", err)
+	}
+
+	sess, rawToken, err := svc.EnrollBiometric(ctx, owner.ID, "Galaxy S23+")
+	if err != nil {
+		t.Fatalf("EnrollBiometric: %v", err)
+	}
+	if rawToken == "" || sess.TokenHash == rawToken {
+		t.Fatalf("expected opaque biometric token distinct from stored hash")
+	}
+
+	// Sliding window advances 90-day expiry on successful biometric login.
+	now = now.Add(40 * 24 * time.Hour)
+	jwtToken, loggedUser, err := svc.LoginWithBiometric(ctx, rawToken)
+	if err != nil || jwtToken == "" || loggedUser.ID != owner.ID {
+		t.Fatalf("LoginWithBiometric after 40d failed: err=%v user=%+v", err, loggedUser)
+	}
+	if gotExp := repo.biometricSessions[sess.ID].ExpiresAt; !gotExp.Equal(now.Add(BiometricSessionTTL)) {
+		t.Fatalf("expected sliding expiry %v, got %v", now.Add(BiometricSessionTTL), gotExp)
+	}
+
+	// Another user cannot revoke owner's biometric session.
+	if err := svc.RevokeBiometric(ctx, other.ID, sess.ID); err != nil {
+		t.Fatalf("cross-tenant RevokeBiometric returned error: %v", err)
+	}
+	if _, ok := repo.biometricSessions[sess.ID]; !ok {
+		t.Fatalf("cross-tenant revoke must not delete owner's session")
+	}
+
+	// Disabled account is rejected immediately even with a valid biometric token.
+	disabled := domain.UserStatusDisabled
+	if _, err := repo.UpdateUserAdminFields(ctx, owner.ID, &disabled, nil); err != nil {
+		t.Fatalf("disable owner: %v", err)
+	}
+	if _, _, err := svc.LoginWithBiometric(ctx, rawToken); !errors.Is(err, domain.ErrAccountDisabled) {
+		t.Fatalf("expected ErrAccountDisabled, got %v", err)
+	}
+	active := domain.UserStatusActive
+	if _, err := repo.UpdateUserAdminFields(ctx, owner.ID, &active, nil); err != nil {
+		t.Fatalf("re-enable owner: %v", err)
+	}
+
+	// Idle beyond 90 days expires the biometric session.
+	now = now.Add(BiometricSessionTTL + time.Minute)
+	if _, _, err := svc.LoginWithBiometric(ctx, rawToken); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatalf("expected ErrUnauthorized after 90d expiry, got %v", err)
+	}
+
+	// Enrolling 6 sessions caps per-user storage to 5 by evicting the oldest.
+	for i := 0; i < 6; i++ {
+		now = now.Add(time.Minute)
+		if _, _, err := svc.EnrollBiometric(ctx, owner.ID, "Phone"); err != nil {
+			t.Fatalf("enroll %d: %v", i, err)
+		}
+	}
+	ownedCount := 0
+	var anyOwnerSessID uuid.UUID
+	for _, s := range repo.biometricSessions {
+		if s.UserID == owner.ID {
+			ownedCount++
+			anyOwnerSessID = s.ID
+		}
+	}
+	if ownedCount != maxBiometricSessionsPerUser {
+		t.Fatalf("expected %d active sessions after cap, got %d", maxBiometricSessionsPerUser, ownedCount)
+	}
+
+	// Owner revoke removes the session so it cannot log in again.
+	if err := svc.RevokeBiometric(ctx, owner.ID, anyOwnerSessID); err != nil {
+		t.Fatalf("owner RevokeBiometric: %v", err)
+	}
+	if _, ok := repo.biometricSessions[anyOwnerSessID]; ok {
+		t.Fatalf("expected owner session %s to be deleted", anyOwnerSessID)
 	}
 }
