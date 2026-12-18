@@ -354,3 +354,17 @@ export function ServerIcon({ size = 16, className }: IconProps) {
     </svg>
   );
 }
+
+export function FingerprintIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path
+        d="M12 11a2.5 2.5 0 0 1 2.5 2.5c0 2.1-.6 4.1-1.5 5.8M9.5 13.5A2.5 2.5 0 0 1 12 11M7.3 11.2A5.5 5.5 0 0 1 17.5 13.5c0 1.8-.3 3.5-.9 5M10 18.8c.7-1.6 1.1-3.4 1.1-5.3M5.5 16.2a8.5 8.5 0 0 1-.5-2.7 7 7 0 0 1 12.6-4.2M7.5 5.5A8.5 8.5 0 0 1 20.5 13c0 1-.1 2-.3 3"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

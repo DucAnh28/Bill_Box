@@ -3,22 +3,39 @@ import { App as NativeApp } from '@capacitor/app';
 import { androidBackDestination } from './lib/androidBack';
 import type { AuthResponse, Category, HealthResponse, User } from './types/api';
 import {
+  ApiError,
+  clearMemoryToken,
   clearStoredToken,
+  enrollBiometricSession,
   getHealth,
   getMe,
   isNativeAndroid,
   getStoredToken,
   listCategories,
+  loginWithBiometric,
+  revokeBiometricSession,
   setStoredToken,
   setUnauthorizedHandler,
 } from './lib/api';
 import {
+  BiometricPluginError,
   captureReceiptWithCamera,
   checkForAppUpdate,
+  clearBiometricVault,
+  consumeAutoLockSuppressedUntil,
+  enrollBiometricVault,
+  getBiometricStatus,
+  getBiometricTimeoutMinutes,
+  peekAutoLockSuppressedUntil,
   registerShareIntentListener,
+  suppressBiometricAutoLock,
+  unlockBiometricVault,
   type AppUpdateCheckResult,
+  type BiometricVaultStatus,
 } from './lib/mobile';
+import { isJwtFresh, shouldAutoLockOnResume } from './lib/biometricLock';
 import { AppShell, type NavTab, type ToastNotice } from './components/AppShell';
+import { BiometricLockScreen } from './components/BiometricLockScreen';
 import { PiggyBi } from './components/PiggyBi';
 import { AuthPage } from './pages/AuthPage';
 import { LedgerIcon, BankIcon } from './components/Icons';
@@ -71,9 +88,15 @@ const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 export default function App() {
   const nativeAndroid = isNativeAndroid();
   const [inviteRoute] = useState<InviteRouteInfo>(() => parseInviteRoute());
-  const [booting, setBooting] = useState<boolean>(() => !inviteRoute.isInviteRoute && Boolean(getStoredToken()));
+  const [booting, setBooting] = useState<boolean>(() => !inviteRoute.isInviteRoute && (isNativeAndroid() || Boolean(getStoredToken())));
   const [user, setUser] = useState<User | null>(null);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [biometricStatus, setBiometricStatus] = useState<BiometricVaultStatus | null>(null);
+  const [biometricBusy, setBiometricBusy] = useState<boolean>(false);
+  const [isLocked, setIsLocked] = useState<boolean>(false);
+  const [unlockBusy, setUnlockBusy] = useState<boolean>(false);
+  const [lockNotice, setLockNotice] = useState<string | null>(null);
+  const [lockError, setLockError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [adminOpen, setAdminOpen] = useState(false);
@@ -90,6 +113,13 @@ export default function App() {
   const noticeTimerRef = useRef<number | null>(null);
   const userRef = useRef<User | null>(null);
   userRef.current = user;
+  const isLockedRef = useRef<boolean>(false);
+  isLockedRef.current = isLocked;
+  const biometricStatusRef = useRef<BiometricVaultStatus | null>(null);
+  biometricStatusRef.current = biometricStatus;
+  const unlockBusyRef = useRef<boolean>(false);
+  unlockBusyRef.current = unlockBusy;
+  const hiddenAtRef = useRef<number | null>(null);
 
   const selectTab = useCallback((tab: NavTab) => {
     setAdminOpen(false);
@@ -107,6 +137,10 @@ export default function App() {
     let active = true;
     const listener = NativeApp.addListener('backButton', () => {
       if (!active) return;
+      if (isLockedRef.current) {
+        void NativeApp.exitApp();
+        return;
+      }
       const receipt = document.querySelector<HTMLDialogElement>('dialog.receipt-lightbox:modal');
       if (receipt) {
         receipt.close();
@@ -176,12 +210,19 @@ export default function App() {
   // Global 401 session-expiry handler
   useEffect(() => {
     setUnauthorizedHandler((message) => {
+      if (nativeAndroid && biometricStatusRef.current?.enrolled) {
+        clearMemoryToken();
+        setLockError(null);
+        setLockNotice('Phiên 7 ngày đã hết hạn. Chạm vân tay để mở lại sổ.');
+        setIsLocked(true);
+        return;
+      }
       resetToLoggedOut(message ?? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
     });
     return () => setUnauthorizedHandler(null);
-  }, [resetToLoggedOut]);
+  }, [nativeAndroid, resetToLoggedOut]);
 
-  // Initial health check + session verification via /api/v1/auth/me
+  // Initial health check + biometric status + session verification via /api/v1/auth/me
   useEffect(() => {
     const controller = new AbortController();
 
@@ -200,34 +241,101 @@ export default function App() {
       return () => controller.abort();
     }
 
-    const token = getStoredToken();
-    if (!token) {
-      setBooting(false);
-      return () => controller.abort();
-    }
+    const bootstrap = async () => {
+      if (nativeAndroid) {
+        const bio = await getBiometricStatus();
+        if (controller.signal.aborted) return;
+        setBiometricStatus(bio);
+        if (bio.invalidated) {
+          clearStoredToken();
+          setUser(null);
+          setSessionNotice('Dữ liệu vân tay trên thiết bị đã thay đổi. Vui lòng đăng nhập lại bằng mật khẩu.');
+          setBooting(false);
+          return;
+        }
+        if (bio.enrolled) {
+          // Strip any legacy plaintext localStorage JWT once biometric protection is active.
+          setStoredToken('', { persist: false });
+          setIsLocked(true);
+          setBooting(false);
+          return;
+        }
+      }
 
-    setBooting(true);
-    void getMe(controller.signal)
-      .then((resp) => {
+      const token = getStoredToken();
+      if (!token) {
+        setBooting(false);
+        return;
+      }
+
+      setBooting(true);
+      try {
+        const resp = await getMe(controller.signal);
         if (!controller.signal.aborted) {
           setUser(resp.user);
           setSessionNotice(null);
         }
-      })
-      .catch(() => {
+      } catch {
         if (!controller.signal.aborted) {
           clearStoredToken();
           setUser(null);
         }
-      })
-      .finally(() => {
+      } finally {
         if (!controller.signal.aborted) {
           setBooting(false);
         }
-      });
+      }
+    };
+
+    void bootstrap();
 
     return () => controller.abort();
-  }, [inviteRoute.isInviteRoute]);
+  }, [inviteRoute.isInviteRoute, nativeAndroid]);
+
+  // Auto-lock on background / resume according to selected timeout, suppressing file picker/camera intents.
+  useEffect(() => {
+    if (!nativeAndroid) return;
+    const onCaptureClick = (event: Event) => {
+      const target = event.target;
+      if (target instanceof HTMLInputElement && target.type === 'file') {
+        suppressBiometricAutoLock();
+      }
+    };
+    const onVisibilityChange = () => {
+      const enrolled = Boolean(biometricStatusRef.current?.enrolled);
+      if (!enrolled || (!userRef.current && !isLockedRef.current)) return;
+
+      if (document.hidden) {
+        if (!isLockedRef.current) {
+          hiddenAtRef.current = Date.now();
+          if (getBiometricTimeoutMinutes() === 0 && peekAutoLockSuppressedUntil() <= Date.now()) {
+            setLockError(null);
+            setIsLocked(true);
+          }
+        }
+        return;
+      }
+
+      const suppressedUntilMs = consumeAutoLockSuppressedUntil();
+      const shouldLock = shouldAutoLockOnResume({
+        hiddenAtMs: hiddenAtRef.current,
+        nowMs: Date.now(),
+        timeoutMinutes: getBiometricTimeoutMinutes(),
+        suppressedUntilMs,
+      });
+      hiddenAtRef.current = null;
+      if (shouldLock && !isLockedRef.current) {
+        setLockError(null);
+        setIsLocked(true);
+      }
+    };
+    document.addEventListener('click', onCaptureClick, true);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('click', onCaptureClick, true);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [nativeAndroid]);
 
   // Silent startup check for newer Android APK release when running on Capacitor native shell.
   useEffect(() => {
@@ -260,12 +368,12 @@ export default function App() {
     setDepositTap(null);
   }, [user, depositTap]);
   useEffect(() => {
-    if (!user || !nativeAndroid) return;
+    if (!user || !nativeAndroid || isLocked) return;
     const sync = () => { if (!document.hidden) void syncDepositReminders(user.id).catch(() => {}); };
     sync();
     document.addEventListener('visibilitychange', sync);
     return () => document.removeEventListener('visibilitychange', sync);
-  }, [user, nativeAndroid]);
+  }, [user, nativeAndroid, isLocked]);
 
   const reloadCategories = useCallback(async () => {
     try {
@@ -277,7 +385,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || isLocked) return;
     const controller = new AbortController();
     void listCategories(undefined, controller.signal)
       .then((resp) => {
@@ -289,13 +397,174 @@ export default function App() {
         // Ignore abort / let 401 handler run.
       });
     return () => controller.abort();
-  }, [user]);
+  }, [user, isLocked]);
 
-  const handleAuthenticated = useCallback(
-    (session: AuthResponse) => {
-      setStoredToken(session.token);
+  const enableBiometricForUser = useCallback(async (targetUser: User): Promise<boolean> => {
+    const enrolled = await enrollBiometricSession('Android APK');
+    try {
+      await enrollBiometricVault({
+        biometricToken: enrolled.biometricToken,
+        sessionId: enrolled.sessionId,
+        userId: targetUser.id,
+        email: targetUser.email,
+        displayName: targetUser.displayName,
+      });
+    } catch (err) {
+      void revokeBiometricSession(enrolled.sessionId).catch(() => {});
+      throw err;
+    }
+
+    const activeToken = getStoredToken();
+    if (activeToken) {
+      setStoredToken(activeToken, { persist: false });
+    }
+    const status = await getBiometricStatus();
+    hiddenAtRef.current = null;
+    setBiometricStatus(status);
+    return true;
+  }, []);
+
+  const handleToggleBiometric = useCallback(async (enable: boolean) => {
+    const activeUser = userRef.current;
+    if (!nativeAndroid || !activeUser || biometricBusy) return;
+    setBiometricBusy(true);
+    try {
+      if (enable) {
+        await enableBiometricForUser(activeUser);
+        showNotice('success', 'Đã bật mở khoá vân tay cho tài khoản này trên thiết bị.');
+      } else {
+        const currentSessionId = biometricStatusRef.current?.sessionId;
+        if (currentSessionId) {
+          void revokeBiometricSession(currentSessionId).catch(() => {});
+        }
+        await clearBiometricVault();
+        const activeToken = getStoredToken();
+        if (activeToken) {
+          setStoredToken(activeToken, { persist: true });
+        }
+        const status = await getBiometricStatus();
+        setBiometricStatus(status);
+        showNotice('info', 'Đã tắt mở khoá vân tay trên thiết bị này.');
+      }
+    } catch (err) {
+      if (err instanceof BiometricPluginError && err.code === 'cancelled') {
+        showNotice('info', 'Bạn đã huỷ thao tác bật mở khoá vân tay.');
+        return;
+      }
+      const msg =
+        err instanceof Error ? err.message : 'Không thể thay đổi cài đặt vân tay lúc này.';
+      showNotice('error', msg);
+    } finally {
+      setBiometricBusy(false);
+    }
+  }, [biometricBusy, enableBiometricForUser, nativeAndroid, showNotice]);
+
+  const handleBiometricUnlock = useCallback(async () => {
+    if (!nativeAndroid || unlockBusyRef.current) return;
+    setUnlockBusy(true);
+    setLockError(null);
+    try {
+      const vault = await unlockBiometricVault();
+      const activeUser = userRef.current;
+      if (activeUser && activeUser.id === vault.userId && isJwtFresh(getStoredToken())) {
+        setIsLocked(false);
+        setLockError(null);
+        setLockNotice(null);
+        return;
+      }
+
+      const session = await loginWithBiometric(vault.biometricToken);
+      setStoredToken(session.token, { persist: false });
       setUser(session.user);
       setSessionNotice(null);
+      setIsLocked(false);
+      setLockError(null);
+      setLockNotice(null);
+    } catch (err) {
+      if (err instanceof BiometricPluginError) {
+        if (err.code === 'cancelled' || err.code === 'prompt_busy') {
+          return;
+        }
+        if (err.code === 'use_password') {
+          clearMemoryToken();
+          setUser(null);
+          setIsLocked(false);
+          setLockError(null);
+          setLockNotice(null);
+          setSessionNotice('Nhập mật khẩu BillBox để mở sổ.');
+          return;
+        }
+        if (err.code === 'key_invalidated' || err.code === 'not_enrolled') {
+          const refreshed = await getBiometricStatus();
+          setBiometricStatus(refreshed);
+          clearStoredToken();
+          setUser(null);
+          setIsLocked(false);
+          setLockError(null);
+          setLockNotice(null);
+          setSessionNotice(err.message);
+          return;
+        }
+        setLockError(err.message);
+        return;
+      }
+
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        await clearBiometricVault();
+        const refreshed = await getBiometricStatus();
+        setBiometricStatus(refreshed);
+        clearStoredToken();
+        setUser(null);
+        setIsLocked(false);
+        setLockError(null);
+        setLockNotice(null);
+        setSessionNotice(
+          err.status === 403
+            ? err.message
+            : 'Phiên vân tay đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại bằng mật khẩu.',
+        );
+        return;
+      }
+
+      setLockError(
+        err instanceof Error ? err.message : 'Không thể xác thực mở khoá vân tay lúc này.',
+      );
+    } finally {
+      setUnlockBusy(false);
+    }
+  }, [nativeAndroid]);
+
+  const handleUsePasswordFromLock = useCallback(() => {
+    clearMemoryToken();
+    setUser(null);
+    setIsLocked(false);
+    setLockError(null);
+    setLockNotice(null);
+    setSessionNotice('Nhập mật khẩu BillBox để mở sổ.');
+  }, []);
+
+  const handleAuthenticated = useCallback(
+    async (session: AuthResponse) => {
+      const currentBio = biometricStatusRef.current;
+      let persistJwt = true;
+
+      if (nativeAndroid && currentBio?.enrolled) {
+        if (currentBio.userId === session.user.id) {
+          persistJwt = false;
+        } else {
+          await clearBiometricVault();
+          const refreshed = await getBiometricStatus();
+          setBiometricStatus(refreshed);
+        }
+      }
+
+      setStoredToken(session.token, { persist: persistJwt });
+
+      setUser(session.user);
+      setSessionNotice(null);
+      setIsLocked(false);
+      setLockError(null);
+      setLockNotice(null);
       if (pendingSharedFiles) {
         setIncomingReceiptFiles(pendingSharedFiles);
         setPendingSharedFiles(null);
@@ -310,12 +579,27 @@ export default function App() {
         window.history.replaceState(null, '', '/');
       }
     },
-    [pendingSharedFiles],
+    [nativeAndroid, pendingSharedFiles],
   );
 
   const handleLogout = useCallback(() => {
+    const enrolledSessionId = biometricStatusRef.current?.enrolled
+      ? biometricStatusRef.current.sessionId
+      : undefined;
+    if (nativeAndroid && enrolledSessionId) {
+      void revokeBiometricSession(enrolledSessionId).catch(() => {});
+    }
+    if (nativeAndroid) {
+      void clearBiometricVault()
+        .then(() => getBiometricStatus())
+        .then((status) => setBiometricStatus(status))
+        .catch(() => {});
+    }
+    setIsLocked(false);
+    setLockError(null);
+    setLockNotice(null);
     resetToLoggedOut('Bạn đã đăng xuất khỏi BillBox.');
-  }, [resetToLoggedOut]);
+  }, [nativeAndroid, resetToLoggedOut]);
 
   const handleOpenLedger = useCallback((transactionId?: string) => {
     setDepositView(null);
@@ -340,30 +624,36 @@ export default function App() {
     setIncomingReceiptFiles(null);
   }, []);
 
-  // Deliver queued Android shared receipt once session finishes restoring or logging in.
+  // Deliver queued Android shared receipt once session finishes restoring or unlocking.
   useEffect(() => {
-    if (!user || !pendingSharedFiles) return;
+    if (!user || isLocked || !pendingSharedFiles) return;
     setIncomingReceiptFiles(pendingSharedFiles);
     setPendingSharedFiles(null);
     setActiveTab('receipts');
-  }, [user, pendingSharedFiles]);
+  }, [user, isLocked, pendingSharedFiles]);
 
   // Native Android ACTION_SEND Share Target listener (cold start + warm onNewIntent).
   useEffect(() => {
     return registerShareIntentListener(
       (files) => {
-        if (userRef.current) {
+        if (userRef.current && !isLockedRef.current) {
           handleIncomingReceiptFiles(files);
         } else {
           setPendingSharedFiles(files);
-          setSessionNotice(
-            'Đã nhận ảnh hóa đơn từ chia sẻ. Hãy đăng nhập để tiếp tục quét hóa đơn.',
-          );
+          if (isLockedRef.current) {
+            setLockNotice('Đã nhận ảnh hóa đơn từ chia sẻ. Chạm vân tay để mở và quét hóa đơn.');
+          } else {
+            setSessionNotice(
+              'Đã nhận ảnh hóa đơn từ chia sẻ. Hãy đăng nhập để tiếp tục quét hóa đơn.',
+            );
+          }
         }
       },
       (errorMsg) => {
-        if (userRef.current) {
+        if (userRef.current && !isLockedRef.current) {
           showNotice('error', errorMsg);
+        } else if (isLockedRef.current) {
+          setLockError(errorMsg);
         } else {
           setSessionNotice(errorMsg);
         }
@@ -399,6 +689,20 @@ export default function App() {
     );
   }
 
+  if (isLocked && biometricStatus?.enrolled) {
+    return (
+      <BiometricLockScreen
+        displayName={biometricStatus.displayName}
+        email={biometricStatus.email}
+        busy={unlockBusy}
+        notice={lockNotice}
+        errorMessage={lockError}
+        onUnlock={() => void handleBiometricUnlock()}
+        onUsePassword={handleUsePasswordFromLock}
+      />
+    );
+  }
+
   if (!user) {
     return (
       <AuthPage
@@ -406,8 +710,14 @@ export default function App() {
         initialInviteToken={inviteRoute.token}
         sessionNotice={sessionNotice}
         health={health}
+        biometricAvailable={Boolean(biometricStatus?.available)}
+        biometricEnrolledEmail={biometricStatus?.enrolled ? (biometricStatus.email ?? null) : null}
+        onRequestBiometricUnlock={() => {
+          setLockError(null);
+          setIsLocked(true);
+        }}
         onHealthUpdate={setHealth}
-        onAuthenticated={handleAuthenticated}
+        onAuthenticated={(session) => void handleAuthenticated(session)}
       />
     );
   }
@@ -493,6 +803,9 @@ export default function App() {
             categories={categories}
             health={health}
             appUpdateInfo={appUpdateInfo}
+            biometricStatus={biometricStatus}
+            biometricBusy={biometricBusy}
+            onToggleBiometric={handleToggleBiometric}
             onAppUpdateInfoChange={setAppUpdateInfo}
             onCategoriesChange={reloadCategories}
             onHealthUpdate={setHealth}

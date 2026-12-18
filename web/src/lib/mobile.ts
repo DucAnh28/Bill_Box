@@ -1,4 +1,10 @@
 import { dailyReminderSchedule } from './reminderTime';
+import {
+  DEFAULT_BIOMETRIC_TIMEOUT_MINUTES,
+  EXTERNAL_INTENT_GRACE_MS,
+  normalizeBiometricTimeout,
+  type BiometricTimeoutMinutes,
+} from './biometricLock';
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -8,6 +14,178 @@ import type { AppVersionResponse } from '../types/api';
 
 const DAILY_REMINDER_STORAGE_KEY = 'billbox_daily_reminder';
 const DAILY_REMINDER_NOTIFICATION_ID = 7001;
+const BIOMETRIC_TIMEOUT_STORAGE_KEY = 'billbox_biometric_timeout_min';
+
+let autoLockSuppressedUntilMs = 0;
+
+export function suppressBiometricAutoLock(durationMs = EXTERNAL_INTENT_GRACE_MS): void {
+  autoLockSuppressedUntilMs = Math.max(autoLockSuppressedUntilMs, Date.now() + durationMs);
+}
+
+export function peekAutoLockSuppressedUntil(): number {
+  return autoLockSuppressedUntilMs;
+}
+
+export function consumeAutoLockSuppressedUntil(): number {
+  const until = autoLockSuppressedUntilMs;
+  autoLockSuppressedUntilMs = 0;
+  return until;
+}
+
+export type BiometricAvailabilityReason = 'ready' | 'none_enrolled' | 'hw_unavailable' | 'no_hardware';
+
+export interface BiometricVaultStatus {
+  available: boolean;
+  reason: BiometricAvailabilityReason;
+  enrolled: boolean;
+  invalidated: boolean;
+  sessionId?: string;
+  userId?: string;
+  email?: string;
+  displayName?: string;
+}
+
+export interface BiometricUnlockPayload {
+  biometricToken: string;
+  sessionId: string;
+  userId: string;
+  email: string;
+  displayName: string;
+}
+
+export type BiometricErrorCode =
+  | 'cancelled'
+  | 'use_password'
+  | 'lockout'
+  | 'key_invalidated'
+  | 'not_enrolled'
+  | 'prompt_busy'
+  | 'biometric_error';
+
+export class BiometricPluginError extends Error {
+  readonly code: BiometricErrorCode;
+
+  constructor(code: BiometricErrorCode, message: string) {
+    super(message);
+    this.name = 'BiometricPluginError';
+    this.code = code;
+  }
+}
+
+interface BiometricAuthPluginInterface {
+  getStatus(): Promise<BiometricVaultStatus>;
+  enroll(options: {
+    biometricToken: string;
+    sessionId: string;
+    userId: string;
+    email: string;
+    displayName: string;
+  }): Promise<{ enrolled: boolean }>;
+  unlock(): Promise<BiometricUnlockPayload>;
+  clear(): Promise<{ cleared: boolean }>;
+}
+
+const BiometricAuth = registerPlugin<BiometricAuthPluginInterface>('BiometricAuth');
+
+function toBiometricPluginError(err: unknown, fallbackMessage: string): BiometricPluginError {
+  const candidate = err as { code?: unknown; message?: unknown } | null;
+  const rawCode = typeof candidate?.code === 'string' ? candidate.code : 'biometric_error';
+  const validCodes: readonly BiometricErrorCode[] = [
+    'cancelled',
+    'use_password',
+    'lockout',
+    'key_invalidated',
+    'not_enrolled',
+    'prompt_busy',
+    'biometric_error',
+  ];
+  const code = validCodes.includes(rawCode as BiometricErrorCode)
+    ? (rawCode as BiometricErrorCode)
+    : 'biometric_error';
+  const message =
+    typeof candidate?.message === 'string' && candidate.message.trim()
+      ? candidate.message
+      : err instanceof Error && err.message.trim()
+        ? err.message
+        : fallbackMessage;
+  return new BiometricPluginError(code, message);
+}
+
+export function getBiometricTimeoutMinutes(): BiometricTimeoutMinutes {
+  try {
+    return normalizeBiometricTimeout(window.localStorage.getItem(BIOMETRIC_TIMEOUT_STORAGE_KEY));
+  } catch {
+    return DEFAULT_BIOMETRIC_TIMEOUT_MINUTES;
+  }
+}
+
+export function saveBiometricTimeoutMinutes(minutes: BiometricTimeoutMinutes): BiometricTimeoutMinutes {
+  const normalized = normalizeBiometricTimeout(minutes);
+  try {
+    window.localStorage.setItem(BIOMETRIC_TIMEOUT_STORAGE_KEY, String(normalized));
+  } catch {
+    // Ignore storage quota / private-mode restrictions.
+  }
+  return normalized;
+}
+
+export async function getBiometricStatus(): Promise<BiometricVaultStatus> {
+  if (!isNativeAndroid()) {
+    return {
+      available: false,
+      reason: 'no_hardware',
+      enrolled: false,
+      invalidated: false,
+    };
+  }
+  try {
+    return await BiometricAuth.getStatus();
+  } catch {
+    return {
+      available: false,
+      reason: 'hw_unavailable',
+      enrolled: false,
+      invalidated: false,
+    };
+  }
+}
+
+export async function enrollBiometricVault(options: {
+  biometricToken: string;
+  sessionId: string;
+  userId: string;
+  email: string;
+  displayName: string;
+}): Promise<void> {
+  if (!isNativeAndroid()) {
+    throw new BiometricPluginError('biometric_error', 'Mở khoá vân tay chỉ hỗ trợ trên ứng dụng Android.');
+  }
+  try {
+    await BiometricAuth.enroll(options);
+  } catch (err) {
+    throw toBiometricPluginError(err, 'Không thể bật mở khoá vân tay lúc này.');
+  }
+}
+
+export async function unlockBiometricVault(): Promise<BiometricUnlockPayload> {
+  if (!isNativeAndroid()) {
+    throw new BiometricPluginError('biometric_error', 'Mở khoá vân tay chỉ hỗ trợ trên ứng dụng Android.');
+  }
+  try {
+    return await BiometricAuth.unlock();
+  } catch (err) {
+    throw toBiometricPluginError(err, 'Không thể xác thực vân tay lúc này.');
+  }
+}
+
+export async function clearBiometricVault(): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await BiometricAuth.clear();
+  } catch {
+    // Ignore cleanup errors on non-native environments.
+  }
+}
 
 export interface DailyReminderSettings {
   enabled: boolean;
@@ -166,6 +344,7 @@ export async function captureReceiptWithCamera(): Promise<File | null> {
     return null;
   }
 
+  suppressBiometricAutoLock();
   try {
     const photo = await Camera.getPhoto({
       source: CameraSource.Camera,
@@ -320,6 +499,7 @@ export async function installAndroidAppUpdate(
     throw new Error('Cài đặt APK trực tiếp chỉ hỗ trợ trên ứng dụng Android.');
   }
 
+  suppressBiometricAutoLock();
   let listener: PluginListenerHandle | null = null;
   if (onProgress) {
     listener = await AppUpdate.addListener('downloadProgress', onProgress);

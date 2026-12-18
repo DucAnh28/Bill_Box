@@ -32,6 +32,16 @@ func HashInviteToken(rawToken string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// GenerateBiometricToken creates a 256-bit random token and its SHA-256 hex digest for biometric sign-in.
+func GenerateBiometricToken() (rawToken, tokenHash string, err error) {
+	return GenerateInviteToken()
+}
+
+// HashBiometricToken returns the deterministic SHA-256 hex digest for a biometric session token.
+func HashBiometricToken(rawToken string) string {
+	return HashInviteToken(rawToken)
+}
+
 // NormalizeEmail validates and lowercases a bare email address.
 func NormalizeEmail(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)

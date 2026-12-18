@@ -17,7 +17,14 @@ import (
 // InviteTTL is the validity window for a single-use onboarding invite (GLOSSARY.md).
 const InviteTTL = 48 * time.Hour
 
-const maxDisplayNameRunes = 80
+// BiometricSessionTTL is the sliding 90-day validity window for an Android biometric token.
+const BiometricSessionTTL = 90 * 24 * time.Hour
+
+const (
+	maxDisplayNameRunes         = 80
+	maxDeviceLabelRunes         = 80
+	maxBiometricSessionsPerUser = 5
+)
 
 // Repository defines strictly user/invite lifecycle persistence plus default category seeding
 // on user creation. Admin methods never query categories, transactions, attachments, or receipt_jobs.
@@ -48,6 +55,23 @@ type Repository interface {
 		now time.Time,
 		defaults []domain.DefaultCategorySpec,
 	) (domain.User, error)
+
+	CreateBiometricSession(
+		ctx context.Context,
+		userID domain.UserID,
+		tokenHash string,
+		deviceLabel string,
+		now time.Time,
+		expiresAt time.Time,
+		maxPerUser int,
+	) (domain.BiometricSession, error)
+	ConsumeBiometricSession(
+		ctx context.Context,
+		tokenHash string,
+		now time.Time,
+		nextExpiresAt time.Time,
+	) (domain.User, error)
+	DeleteBiometricSession(ctx context.Context, userID domain.UserID, sessionID uuid.UUID) error
 }
 
 // Option customizes Service behavior (primarily bcrypt cost and clock for tests).
@@ -367,6 +391,67 @@ func (s *Service) UpdateUser(
 	}
 
 	return s.repo.UpdateUserAdminFields(ctx, targetID, status, role)
+}
+
+// EnrollBiometric creates a revocable 90-day biometric token bound to an active user.
+func (s *Service) EnrollBiometric(ctx context.Context, userID domain.UserID, rawDeviceLabel string) (domain.BiometricSession, string, error) {
+	user, err := s.repo.GetUserByID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return domain.BiometricSession{}, "", domain.ErrUnauthorized
+		}
+		return domain.BiometricSession{}, "", err
+	}
+	if user.Status != domain.UserStatusActive {
+		return domain.BiometricSession{}, "", domain.ErrAccountDisabled
+	}
+
+	deviceLabel := strings.TrimSpace(rawDeviceLabel)
+	if deviceLabel == "" {
+		deviceLabel = "Android APK"
+	}
+	if utf8.RuneCountInString(deviceLabel) > maxDeviceLabelRunes {
+		return domain.BiometricSession{}, "", fmt.Errorf("%w: deviceLabel must be at most %d characters", domain.ErrInvalidInput, maxDeviceLabelRunes)
+	}
+
+	rawToken, tokenHash, err := GenerateBiometricToken()
+	if err != nil {
+		return domain.BiometricSession{}, "", err
+	}
+
+	now := s.now().UTC()
+	expiresAt := now.Add(BiometricSessionTTL)
+	sess, err := s.repo.CreateBiometricSession(ctx, userID, tokenHash, deviceLabel, now, expiresAt, maxBiometricSessionsPerUser)
+	if err != nil {
+		return domain.BiometricSession{}, "", err
+	}
+	return sess, rawToken, nil
+}
+
+// LoginWithBiometric exchanges a valid biometric token for a fresh JWT and slides its 90-day TTL.
+func (s *Service) LoginWithBiometric(ctx context.Context, rawToken string) (string, domain.User, error) {
+	trimmed := strings.TrimSpace(rawToken)
+	if trimmed == "" || len(trimmed) > 256 {
+		return "", domain.User{}, domain.ErrUnauthorized
+	}
+
+	now := s.now().UTC()
+	nextExpiresAt := now.Add(BiometricSessionTTL)
+	user, err := s.repo.ConsumeBiometricSession(ctx, HashBiometricToken(trimmed), now, nextExpiresAt)
+	if err != nil {
+		return "", domain.User{}, err
+	}
+
+	jwtToken, err := s.tokens.Sign(user)
+	if err != nil {
+		return "", domain.User{}, err
+	}
+	return jwtToken, user, nil
+}
+
+// RevokeBiometric deletes a user-owned biometric session idempotently.
+func (s *Service) RevokeBiometric(ctx context.Context, userID domain.UserID, sessionID uuid.UUID) error {
+	return s.repo.DeleteBiometricSession(ctx, userID, sessionID)
 }
 
 func (s *Service) buildInviteURL(rawToken string) string {

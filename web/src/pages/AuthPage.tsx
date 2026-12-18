@@ -8,11 +8,12 @@ import {
   USB_DEBUG_API_BASE_URL,
   getApiBaseUrl,
   getHealth,
+  isNativeAndroid,
   login,
   setApiBaseUrl,
 } from '../lib/api';
 import { PiggyBi } from '../components/PiggyBi';
-import { AlertIcon, CheckIcon, LockIcon, RefreshIcon, ServerIcon } from '../components/Icons';
+import { AlertIcon, CheckIcon, FingerprintIcon, LockIcon, RefreshIcon, ServerIcon } from '../components/Icons';
 
 export type AuthMode = 'login' | 'invite';
 
@@ -21,6 +22,9 @@ interface AuthPageProps {
   initialInviteToken: string;
   sessionNotice: string | null;
   health: HealthResponse | null;
+  biometricAvailable?: boolean;
+  biometricEnrolledEmail?: string | null;
+  onRequestBiometricUnlock?: () => void;
   onHealthUpdate?: (health: HealthResponse) => void;
   onAuthenticated: (session: AuthResponse) => void;
 }
@@ -30,9 +34,13 @@ export function AuthPage({
   initialInviteToken,
   sessionNotice,
   health,
+  biometricAvailable = false,
+  biometricEnrolledEmail = null,
+  onRequestBiometricUnlock,
   onHealthUpdate,
   onAuthenticated,
 }: AuthPageProps) {
+  const nativeAndroid = isNativeAndroid();
   const [mode, setMode] = useState<AuthMode>(initialMode);
 
   const [serverOpen, setServerOpen] = useState(true);
@@ -44,7 +52,7 @@ export function AuthPage({
   } | null>(null);
 
   // Login fields
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => biometricEnrolledEmail ?? '');
   const [password, setPassword] = useState('');
 
   // Invite activation fields
@@ -261,6 +269,18 @@ export function AuthPage({
                 <CheckIcon size={17} />
                 <span>{submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}</span>
               </button>
+
+              {nativeAndroid && biometricAvailable && biometricEnrolledEmail && onRequestBiometricUnlock && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={onRequestBiometricUnlock}
+                  className="bb-btn-secondary min-h-[44px] w-full px-5 py-2.5 text-[14.5px]"
+                >
+                  <FingerprintIcon size={18} />
+                  <span>Mở khoá bằng vân tay</span>
+                </button>
+              )}
             </form>
           ) : (
             <form onSubmit={(e) => void handleInviteSubmit(e)} className="flex flex-col gap-3.5" noValidate>

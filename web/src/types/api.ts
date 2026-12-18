@@ -43,6 +43,12 @@ export interface AuthResponse {
   user: User;
 }
 
+export interface BiometricEnrollResponse {
+  sessionId: string;
+  biometricToken: string;
+  expiresAt: string;
+}
+
 export interface MeResponse {
   user: User;
 }

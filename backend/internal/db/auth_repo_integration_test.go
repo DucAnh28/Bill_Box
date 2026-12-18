@@ -123,4 +123,31 @@ func TestAuthRepoPostgreSQLIntegration(t *testing.T) {
 	if err := repo.DeletePendingInvite(ctx, inv.ID); !errors.Is(err, domain.ErrInviteAlreadyAccepted) {
 		t.Fatalf("expected ErrInviteAlreadyAccepted on revoke, got %v", err)
 	}
+
+	// Biometric session round-trip, sliding refresh, cross-user revoke guard, and owner delete.
+	bioRaw, bioHash, err := auth.GenerateBiometricToken()
+	if err != nil || bioRaw == "" {
+		t.Fatalf("GenerateBiometricToken: %v", err)
+	}
+	now := time.Now().UTC()
+	bioSess, err := repo.CreateBiometricSession(ctx, memberUser.ID, bioHash, "Galaxy S23+", now, now.Add(auth.BiometricSessionTTL), 5)
+	if err != nil {
+		t.Fatalf("CreateBiometricSession: %v", err)
+	}
+	gotUser, err := repo.ConsumeBiometricSession(ctx, bioHash, now.Add(time.Hour), now.Add(time.Hour+auth.BiometricSessionTTL))
+	if err != nil || gotUser.ID != memberUser.ID {
+		t.Fatalf("ConsumeBiometricSession: err=%v user=%+v", err, gotUser)
+	}
+	if err := repo.DeleteBiometricSession(ctx, adminUser.ID, bioSess.ID); err != nil {
+		t.Fatalf("cross-tenant DeleteBiometricSession: %v", err)
+	}
+	if _, err := repo.ConsumeBiometricSession(ctx, bioHash, now.Add(2*time.Hour), now.Add(2*time.Hour+auth.BiometricSessionTTL)); err != nil {
+		t.Fatalf("cross-tenant delete must keep member biometric session usable: %v", err)
+	}
+	if err := repo.DeleteBiometricSession(ctx, memberUser.ID, bioSess.ID); err != nil {
+		t.Fatalf("owner DeleteBiometricSession: %v", err)
+	}
+	if _, err := repo.ConsumeBiometricSession(ctx, bioHash, now.Add(3*time.Hour), now.Add(3*time.Hour+auth.BiometricSessionTTL)); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatalf("expected ErrUnauthorized after owner biometric revoke, got %v", err)
+	}
 }

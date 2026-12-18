@@ -15,12 +15,20 @@ import {
 } from '../lib/api';
 import {
   checkForAppUpdate,
+  getBiometricTimeoutMinutes,
   getReminderSettings,
   installAndroidAppUpdate,
+  saveBiometricTimeoutMinutes,
   saveDailyReminder,
   type AppUpdateCheckResult,
   type AppUpdateProgress,
+  type BiometricVaultStatus,
 } from '../lib/mobile';
+import {
+  BIOMETRIC_TIMEOUT_OPTIONS,
+  resolveAppUpdateAction,
+  type BiometricTimeoutMinutes,
+} from '../lib/biometricLock';
 import { getInitials } from '../lib/format';
 import { parseReminderTime } from '../lib/reminderTime';
 import { SettingsGroup, ReminderTimeFields } from '../components/SettingsLayout';
@@ -35,6 +43,7 @@ import {
   CloseIcon,
   DownloadIcon,
   EditIcon,
+  FingerprintIcon,
   LogOutIcon,
   PlusIcon,
   RefreshIcon,
@@ -63,6 +72,9 @@ interface SettingsPageProps {
   categories: Category[];
   health: HealthResponse | null;
   appUpdateInfo?: AppUpdateCheckResult | null;
+  biometricStatus?: BiometricVaultStatus | null;
+  biometricBusy?: boolean;
+  onToggleBiometric?: (enable: boolean) => Promise<void>;
   onAppUpdateInfoChange?: (info: AppUpdateCheckResult) => void;
   onCategoriesChange: () => Promise<void>;
   onHealthUpdate: (health: HealthResponse) => void;
@@ -77,6 +89,9 @@ export default function SettingsPage({
   categories,
   health,
   appUpdateInfo = null,
+  biometricStatus = null,
+  biometricBusy = false,
+  onToggleBiometric,
   onAppUpdateInfoChange,
   onCategoriesChange,
   onHealthUpdate,
@@ -100,8 +115,11 @@ export default function SettingsPage({
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [healthError, setHealthError] = useState<string | null>(null);
 
-  // Mobile API endpoint & offline daily reminder state
+  // Mobile API endpoint, biometric lock & offline daily reminder state
   const nativeAndroid = isNativeAndroid();
+  const [biometricTimeout, setBiometricTimeout] = useState<BiometricTimeoutMinutes>(
+    getBiometricTimeoutMinutes,
+  );
   const [apiUrlInput, setApiUrlInput] = useState<string>(() => getApiBaseUrl());
   const [savingApiUrl, setSavingApiUrl] = useState(false);
   const [apiUrlError, setApiUrlError] = useState<string | null>(null);
@@ -380,6 +398,14 @@ export default function SettingsPage({
   if (adminOpen && user.role === 'admin') {
     return <SettingsSurface view="admin" panels={{ admin: <AdminSettings user={user} onBack={() => onAdminChange(false)} onNotify={onNotify} /> }} />;
   }
+  const updateAction = updateResult
+    ? resolveAppUpdateAction(nativeAndroid, updateResult.hasUpdate)
+    : 'none';
+  const biometricEnrolled = Boolean(biometricStatus?.enrolled);
+  const biometricAvailable = Boolean(biometricStatus?.available);
+  const biometricToggleDisabled =
+    biometricBusy || !onToggleBiometric || (!biometricAvailable && !biometricEnrolled);
+
   return <SettingsSurface view="personal" panels={{
     profile: (
       <header className="settings-mast">
@@ -389,6 +415,63 @@ export default function SettingsPage({
           <div><strong>{user.displayName}</strong><small>{user.email}</small></div>
         </div>
       </header>
+    ),
+    biometric: nativeAndroid && (
+      <SettingsGroup
+        title="Cấu hình"
+        value={biometricEnrolled ? 'Khoá vân tay đang bật' : 'Khoá vân tay đang tắt'}
+        icon={<FingerprintIcon />}
+      >
+        <section aria-label="Khoá vân tay" className="grid gap-3 border-t border-[#EEE7DF] pt-3">
+          <button
+            type="button"
+            role="switch"
+            aria-label="Khoá vân tay"
+            aria-checked={biometricEnrolled}
+            aria-busy={biometricBusy}
+            disabled={biometricToggleDisabled}
+            onClick={() => void onToggleBiometric?.(!biometricEnrolled)}
+            className="group flex min-h-[48px] items-center justify-between gap-3 text-left disabled:opacity-70"
+          >
+            <span>
+              <strong className="block text-[15px]">Khoá vân tay</strong>
+              <span className="text-[13px] text-[#6B6175]">
+                {biometricBusy ? 'Đang xác thực…' : 'Xác thực khi mở BillBox trên máy này'}
+              </span>
+            </span>
+            <span aria-hidden="true" className="w-12 shrink-0 rounded-full bg-[#83798A] p-1 group-aria-checked:bg-[#A64C41]">
+              <span className="block size-5 rounded-full bg-white shadow-sm transition-transform group-aria-checked:translate-x-5 motion-reduce:transition-none" />
+            </span>
+          </button>
+          {biometricEnrolled && (
+            <div role="group" aria-label="Thời gian tự khoá ứng dụng" className="grid gap-2">
+              <span className="text-[13px] font-semibold">Tự khoá sau khi rời ứng dụng</span>
+              <div className="grid grid-cols-4 rounded-2xl bg-[#F6F1EB] p-1">
+                {BIOMETRIC_TIMEOUT_OPTIONS.map(({ value, label }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-label={label}
+                    aria-pressed={biometricTimeout === value}
+                    disabled={biometricBusy}
+                    onClick={() => setBiometricTimeout(saveBiometricTimeoutMinutes(value))}
+                    className="min-h-[44px] rounded-xl text-[13px] font-bold text-[#584E60] aria-pressed:bg-[#A64C41] aria-pressed:text-white"
+                  >
+                    {value === 0 ? 'Ngay' : value + ' phút'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <p className="text-[13px] text-[#6B6175]">
+            {biometricStatus && !biometricAvailable
+              ? biometricStatus.reason === 'none_enrolled'
+                ? 'Hãy thêm vân tay trong Cài đặt bảo mật của Android trước.'
+                : 'Thiết bị không hỗ trợ xác thực sinh trắc học mạnh.'
+              : 'Nếu không nhận vân tay, bạn có thể dùng mật khẩu BillBox.'}
+          </p>
+        </section>
+      </SettingsGroup>
     ),
     reminder: (
       <form
@@ -906,31 +989,33 @@ export default function SettingsPage({
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center gap-2.5">
-                  {nativeAndroid && updateResult.hasUpdate ? (
-                    <button
-                      type="button"
-                      disabled={installingUpdate || checkingUpdate}
-                      onClick={() => void handleInstallAndroidUpdate()}
-                      className="bb-btn-primary min-h-[42px] px-4 py-2 text-[14px]"
-                    >
-                      <DownloadIcon size={16} />
-                      <span>
-                        {installingUpdate ? 'Đang tải & mở cài đặt...' : 'Tải & Cài đặt bản mới'}
-                      </span>
-                    </button>
-                  ) : (
-                    <a
-                      href={updateResult.remote.downloadUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="bb-btn-secondary min-h-[40px] px-4 py-2 text-[13.5px]"
-                    >
-                      <DownloadIcon size={15} />
-                      <span>Tải file APK mới nhất</span>
-                    </a>
-                  )}
-                </div>
+                {updateAction !== 'none' && (
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {updateAction === 'install_native' ? (
+                      <button
+                        type="button"
+                        disabled={installingUpdate || checkingUpdate}
+                        onClick={() => void handleInstallAndroidUpdate()}
+                        className="bb-btn-primary min-h-[42px] px-4 py-2 text-[14px]"
+                      >
+                        <DownloadIcon size={16} />
+                        <span>
+                          {installingUpdate ? 'Đang tải & mở cài đặt...' : 'Tải & Cài đặt bản mới'}
+                        </span>
+                      </button>
+                    ) : (
+                      <a
+                        href={updateResult.remote.downloadUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="bb-btn-secondary min-h-[40px] px-4 py-2 text-[13.5px]"
+                      >
+                        <DownloadIcon size={15} />
+                        <span>Tải file APK mới nhất</span>
+                      </a>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               <p className="rounded-[14px] border border-[#EAE2D6] bg-[#FAF7F2] px-3.5 py-2.5 text-[13px] font-medium text-[#6B6175]">

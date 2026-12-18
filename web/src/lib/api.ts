@@ -6,6 +6,7 @@ import type {
   AdminUsersResponse,
   AppVersionResponse,
   AuthResponse,
+  BiometricEnrollResponse,
   CategoriesResponse,
   CategoryResponse,
   CounterpartyRuleLookupResponse,
@@ -29,6 +30,8 @@ import type { Decision, Deposit, DepositTerm } from './deposits';
 const TOKEN_STORAGE_KEY = 'billbox_auth_token';
 const API_BASE_URL_STORAGE_KEY = 'billbox_api_base_url';
 
+let memoryAuthToken: string | null = null;
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -50,6 +53,9 @@ export function setUnauthorizedHandler(listener: UnauthorizedListener | null): v
 }
 
 export function getStoredToken(): string | null {
+  if (memoryAuthToken && memoryAuthToken.trim()) {
+    return memoryAuthToken.trim();
+  }
   try {
     const token = window.localStorage.getItem(TOKEN_STORAGE_KEY);
     return token && token.trim() ? token.trim() : null;
@@ -58,15 +64,26 @@ export function getStoredToken(): string | null {
   }
 }
 
-export function setStoredToken(token: string): void {
+export function setStoredToken(token: string, options?: { persist?: boolean }): void {
+  const trimmed = token.trim();
+  memoryAuthToken = trimmed || null;
   try {
-    window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    if (options?.persist === false || !trimmed) {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(TOKEN_STORAGE_KEY, trimmed);
+    }
   } catch {
     // Ignore storage quota / private-mode restrictions.
   }
 }
 
+export function clearMemoryToken(): void {
+  memoryAuthToken = null;
+}
+
 export function clearStoredToken(): void {
+  memoryAuthToken = null;
   try {
     window.localStorage.removeItem(TOKEN_STORAGE_KEY);
   } catch {
@@ -335,6 +352,27 @@ export function acceptInvite(
 
 export function getMe(signal?: AbortSignal): Promise<MeResponse> {
   return request<MeResponse>('/api/v1/auth/me', { auth: true, signal });
+}
+
+export function enrollBiometricSession(deviceLabel = 'Android APK'): Promise<BiometricEnrollResponse> {
+  return request<BiometricEnrollResponse>('/api/v1/auth/biometric/enroll', {
+    method: 'POST',
+    body: { deviceLabel },
+  });
+}
+
+export function loginWithBiometric(biometricToken: string): Promise<AuthResponse> {
+  return request<AuthResponse>('/api/v1/auth/biometric/login', {
+    method: 'POST',
+    auth: false,
+    body: { biometricToken },
+  });
+}
+
+export function revokeBiometricSession(sessionId: string): Promise<void> {
+  return request<void>(`/api/v1/auth/biometric/${encodeURIComponent(sessionId)}`, {
+    method: 'DELETE',
+  });
 }
 
 /* ---------- Categories APIs ---------- */

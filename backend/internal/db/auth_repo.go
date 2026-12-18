@@ -313,6 +313,153 @@ func (r *AuthRepo) AcceptInviteAndCreateUser(
 	return u, nil
 }
 
+func (r *AuthRepo) CreateBiometricSession(
+	ctx context.Context,
+	userID domain.UserID,
+	tokenHash string,
+	deviceLabel string,
+	now time.Time,
+	expiresAt time.Time,
+	maxPerUser int,
+) (domain.BiometricSession, error) {
+	tx, err := r.store.Pool.Begin(ctx)
+	if err != nil {
+		return domain.BiometricSession{}, fmt.Errorf("begin create biometric session tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	nowUTC := now.UTC()
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM user_biometric_sessions
+		WHERE user_id = $1 AND expires_at <= $2
+	`, userID, nowUTC); err != nil {
+		return domain.BiometricSession{}, fmt.Errorf("prune expired biometric sessions: %w", err)
+	}
+
+	var sess domain.BiometricSession
+	err = tx.QueryRow(ctx, `
+		INSERT INTO user_biometric_sessions (user_id, token_hash, device_label, expires_at, last_used_at, created_at)
+		VALUES ($1, $2, $3, $4, $5, $5)
+		RETURNING id, user_id, token_hash, device_label, expires_at, last_used_at, created_at
+	`, userID, tokenHash, deviceLabel, expiresAt.UTC(), nowUTC).Scan(
+		&sess.ID,
+		&sess.UserID,
+		&sess.TokenHash,
+		&sess.DeviceLabel,
+		&sess.ExpiresAt,
+		&sess.LastUsedAt,
+		&sess.CreatedAt,
+	)
+	if err != nil {
+		return domain.BiometricSession{}, fmt.Errorf("insert biometric session: %w", err)
+	}
+
+	if maxPerUser > 0 {
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM user_biometric_sessions
+			WHERE user_id = $1
+			  AND id NOT IN (
+			    SELECT id FROM user_biometric_sessions
+			    WHERE user_id = $1
+			    ORDER BY last_used_at DESC, created_at DESC
+			    LIMIT $2
+			  )
+		`, userID, maxPerUser); err != nil {
+			return domain.BiometricSession{}, fmt.Errorf("cap biometric sessions: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return domain.BiometricSession{}, fmt.Errorf("commit create biometric session tx: %w", err)
+	}
+	return sess, nil
+}
+
+func (r *AuthRepo) ConsumeBiometricSession(
+	ctx context.Context,
+	tokenHash string,
+	now time.Time,
+	nextExpiresAt time.Time,
+) (domain.User, error) {
+	tx, err := r.store.Pool.Begin(ctx)
+	if err != nil {
+		return domain.User{}, fmt.Errorf("begin consume biometric session tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var sessionID uuid.UUID
+	var expiresAt time.Time
+	var u domain.User
+	var role, status string
+	err = tx.QueryRow(ctx, `
+		SELECT s.id, s.expires_at, u.id, u.email, u.display_name, u.password_hash, u.role, u.status, u.created_at, u.updated_at
+		FROM user_biometric_sessions s
+		JOIN users u ON u.id = s.user_id
+		WHERE s.token_hash = $1
+		FOR UPDATE OF s
+	`, tokenHash).Scan(
+		&sessionID,
+		&expiresAt,
+		&u.ID,
+		&u.Email,
+		&u.DisplayName,
+		&u.PasswordHash,
+		&role,
+		&status,
+		&u.CreatedAt,
+		&u.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.User{}, domain.ErrUnauthorized
+	}
+	if err != nil {
+		return domain.User{}, fmt.Errorf("lookup biometric session: %w", err)
+	}
+	u.Role = domain.Role(role)
+	u.Status = domain.UserStatus(status)
+
+	nowUTC := now.UTC()
+	if !expiresAt.After(nowUTC) {
+		if _, delErr := tx.Exec(ctx, `
+			DELETE FROM user_biometric_sessions
+			WHERE id = $1 AND user_id = $2
+		`, sessionID, u.ID); delErr != nil {
+			return domain.User{}, fmt.Errorf("delete expired biometric session: %w", delErr)
+		}
+		if commitErr := tx.Commit(ctx); commitErr != nil {
+			return domain.User{}, fmt.Errorf("commit expired biometric session cleanup: %w", commitErr)
+		}
+		return domain.User{}, domain.ErrUnauthorized
+	}
+
+	if u.Status != domain.UserStatusActive {
+		return domain.User{}, domain.ErrAccountDisabled
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE user_biometric_sessions
+		SET last_used_at = $1, expires_at = $2
+		WHERE id = $3 AND user_id = $4
+	`, nowUTC, nextExpiresAt.UTC(), sessionID, u.ID); err != nil {
+		return domain.User{}, fmt.Errorf("refresh biometric session: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return domain.User{}, fmt.Errorf("commit consume biometric session tx: %w", err)
+	}
+	return u, nil
+}
+
+func (r *AuthRepo) DeleteBiometricSession(ctx context.Context, userID domain.UserID, sessionID uuid.UUID) error {
+	if _, err := r.store.Pool.Exec(ctx, `
+		DELETE FROM user_biometric_sessions
+		WHERE user_id = $1 AND id = $2
+	`, userID, sessionID); err != nil {
+		return fmt.Errorf("delete biometric session: %w", err)
+	}
+	return nil
+}
+
 // seedDefaultCategoriesTx inserts starter categories scoped strictly to userID.
 func seedDefaultCategoriesTx(
 	ctx context.Context,
