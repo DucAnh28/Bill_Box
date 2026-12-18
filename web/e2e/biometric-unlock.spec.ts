@@ -272,18 +272,21 @@ test('Android enrollment in configuration, timeout selection, automatic unlock a
   await config.click();
   await expect(bioCard).toBeVisible();
 
-  const bioToggle = bioCard.getByRole('group', { name: 'Bật tắt mở khoá vân tay' });
-  await expect(bioToggle.getByRole('button', { name: 'Tắt' })).toHaveAttribute('aria-pressed', 'true');
-  const toggleHeight = await bioToggle.getByRole('button', { name: 'Bật' }).evaluate((el) => el.getBoundingClientRect().height);
-  expect(toggleHeight).toBeGreaterThanOrEqual(44);
-  await bioToggle.getByRole('button', { name: 'Bật' }).click();
+  const bioToggle = bioCard.getByRole('switch', { name: 'Khoá vân tay' });
+  await expect(bioToggle).not.toBeChecked();
+  await expect(bioCard.getByRole('group')).toHaveCount(0);
+  expect((await bioToggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await bioToggle.click();
   await expect.poll(() => enrollCalls).toBe(1);
-  await expect(bioToggle.getByRole('button', { name: 'Bật' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(bioToggle).toBeChecked();
   expect(await page.evaluate(() => window.localStorage.getItem('billbox_auth_token'))).toBeNull();
 
   const timeoutGroup = bioCard.getByRole('group', { name: 'Thời gian tự khoá ứng dụng' });
   const timeoutHeight = await timeoutGroup.getByRole('button', { name: 'Ngay lập tức' }).evaluate((el) => el.getBoundingClientRect().height);
-  expect(timeoutHeight).toBeGreaterThanOrEqual(40);
+  expect(timeoutHeight).toBeGreaterThanOrEqual(44);
+  await expect(timeoutGroup.getByRole('button', { name: 'Sau 2 phút' })).toHaveAttribute('aria-pressed', 'true');
+  const rows = await timeoutGroup.getByRole('button').evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
+  expect(new Set(rows).size).toBe(1);
   await timeoutGroup.getByRole('button', { name: 'Ngay lập tức' }).click();
   expect(await page.evaluate(() => window.localStorage.getItem('billbox_biometric_timeout_min'))).toBe('0');
   await timeoutGroup.getByRole('button', { name: 'Sau 2 phút' }).click();

@@ -417,91 +417,58 @@ export default function SettingsPage({
       </header>
     ),
     biometric: nativeAndroid && (
-      <SettingsGroup title="Cấu hình" value={biometricEnrolled ? "Khoá vân tay đang bật" : "Khoá vân tay đang tắt"} icon={<FingerprintIcon />}>
-        <section aria-label="Khoá vân tay" className="settings-reminder">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[14px] font-bold text-[#3A3142]">
-              <h2 className="font-display text-xl">Khoá vân tay</h2>
-            </div>
-            <div
-              role="group"
-              aria-label="Bật tắt mở khoá vân tay"
-              className="inline-flex rounded-full border border-[#DDD2C3] bg-[#FFFFFF] p-0.5"
-            >
-              <button
-                type="button"
-                aria-pressed={biometricEnrolled}
-                disabled={biometricToggleDisabled}
-                onClick={() => {
-                  if (!biometricEnrolled && onToggleBiometric) {
-                    void onToggleBiometric(true);
-                  }
-                }}
-                className={`min-h-[44px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
-                  biometricEnrolled ? 'bg-[#F1D592] text-[#3A3142]' : 'text-[#6B6175]'
-                }`}
-              >
-                {biometricBusy && !biometricEnrolled ? 'Đang bật...' : 'Bật'}
-              </button>
-              <button
-                type="button"
-                aria-pressed={!biometricEnrolled}
-                disabled={biometricToggleDisabled}
-                onClick={() => {
-                  if (biometricEnrolled && onToggleBiometric) {
-                    void onToggleBiometric(false);
-                  }
-                }}
-                className={`min-h-[44px] rounded-full px-3 py-1 text-[12px] font-bold transition cursor-pointer ${
-                  !biometricEnrolled ? 'bg-[#F6E3DC] text-[#B0574C]' : 'text-[#6B6175]'
-                }`}
-              >
-                {biometricBusy && biometricEnrolled ? 'Đang tắt...' : 'Tắt'}
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <span className="text-[13px] font-semibold text-[#4E4557]">
-              Tự khoá khi chuyển sang ứng dụng khác
+      <SettingsGroup
+        title="Cấu hình"
+        value={biometricEnrolled ? 'Khoá vân tay đang bật' : 'Khoá vân tay đang tắt'}
+        icon={<FingerprintIcon />}
+      >
+        <section aria-label="Khoá vân tay" className="grid gap-3 border-t border-[#EEE7DF] pt-3">
+          <button
+            type="button"
+            role="switch"
+            aria-label="Khoá vân tay"
+            aria-checked={biometricEnrolled}
+            aria-busy={biometricBusy}
+            disabled={biometricToggleDisabled}
+            onClick={() => void onToggleBiometric?.(!biometricEnrolled)}
+            className="group flex min-h-[48px] items-center justify-between gap-3 text-left disabled:opacity-70"
+          >
+            <span>
+              <strong className="block text-[15px]">Khoá vân tay</strong>
+              <span className="text-[13px] text-[#6B6175]">
+                {biometricBusy ? 'Đang xác thực…' : 'Xác thực khi mở BillBox trên máy này'}
+              </span>
             </span>
-            <div
-              role="group"
-              aria-label="Thời gian tự khoá ứng dụng"
-              className="flex flex-wrap gap-1.5"
-            >
-              {BIOMETRIC_TIMEOUT_OPTIONS.map((option) => {
-                const selected = biometricTimeout === option.value;
-                return (
+            <span aria-hidden="true" className="w-12 shrink-0 rounded-full bg-[#83798A] p-1 group-aria-checked:bg-[#A64C41]">
+              <span className="block size-5 rounded-full bg-white shadow-sm transition-transform group-aria-checked:translate-x-5 motion-reduce:transition-none" />
+            </span>
+          </button>
+          {biometricEnrolled && (
+            <div role="group" aria-label="Thời gian tự khoá ứng dụng" className="grid gap-2">
+              <span className="text-[13px] font-semibold">Tự khoá sau khi rời ứng dụng</span>
+              <div className="grid grid-cols-3 rounded-2xl bg-[#F6F1EB] p-1">
+                {BIOMETRIC_TIMEOUT_OPTIONS.map(({ value, label }) => (
                   <button
-                    key={option.value}
+                    key={value}
                     type="button"
-                    aria-pressed={selected}
+                    aria-label={label}
+                    aria-pressed={biometricTimeout === value}
                     disabled={biometricBusy}
-                    onClick={() => {
-                      const saved = saveBiometricTimeoutMinutes(option.value);
-                      setBiometricTimeout(saved);
-                      onNotify('info', `Đã đặt tự khoá: ${option.label}.`);
-                    }}
-                    className={`min-h-[40px] rounded-full px-3.5 py-1.5 text-[12.5px] font-bold transition cursor-pointer ${
-                      selected
-                        ? 'bg-[#B0574C] text-[#FFFFFF]'
-                        : 'border border-[#DDD2C3] bg-[#FFFFFF] text-[#4E4557] hover:bg-[#F5F0E8]'
-                    }`}
+                    onClick={() => setBiometricTimeout(saveBiometricTimeoutMinutes(value))}
+                    className="min-h-[44px] rounded-xl text-[13px] font-bold text-[#584E60] aria-pressed:bg-[#A64C41] aria-pressed:text-white"
                   >
-                    {option.label}
+                    {value === 0 ? 'Ngay' : value + ' phút'}
                   </button>
-                );
-              })}
+                ))}
+              </div>
             </div>
-          </div>
-
-          <p className="text-[12.5px] text-[#6B6175]">
+          )}
+          <p className="text-[13px] text-[#6B6175]">
             {biometricStatus && !biometricAvailable
               ? biometricStatus.reason === 'none_enrolled'
-                ? 'Điện thoại chưa đăng ký vân tay. Hãy thêm vân tay trong Cài đặt bảo mật của Android trước.'
-                : 'Thiết bị này không hỗ trợ cảm biến sinh trắc học chuẩn mạnh (Class 3).'
-              : 'Khoá màn hình bằng vân tay và tự đăng nhập lại an toàn qua Android Keystore mà không lưu mật khẩu.'}
+                ? 'Hãy thêm vân tay trong Cài đặt bảo mật của Android trước.'
+                : 'Thiết bị không hỗ trợ xác thực sinh trắc học mạnh.'
+              : 'Nếu không nhận vân tay, bạn có thể dùng mật khẩu BillBox.'}
           </p>
         </section>
       </SettingsGroup>
