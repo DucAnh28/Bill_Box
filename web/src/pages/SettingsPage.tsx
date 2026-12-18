@@ -446,7 +446,7 @@ export default function SettingsPage({
           {biometricEnrolled && (
             <div role="group" aria-label="Thời gian tự khoá ứng dụng" className="grid gap-2">
               <span className="text-[13px] font-semibold">Tự khoá sau khi rời ứng dụng</span>
-              <div className="grid grid-cols-3 rounded-2xl bg-[#F6F1EB] p-1">
+              <div className="grid grid-cols-4 rounded-2xl bg-[#F6F1EB] p-1">
                 {BIOMETRIC_TIMEOUT_OPTIONS.map(({ value, label }) => (
                   <button
                     key={value}

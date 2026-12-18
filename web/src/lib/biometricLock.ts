@@ -1,4 +1,4 @@
-export type BiometricTimeoutMinutes = 0 | 2 | 15;
+export type BiometricTimeoutMinutes = 0 | 2 | 5 | 15;
 
 export const DEFAULT_BIOMETRIC_TIMEOUT_MINUTES: BiometricTimeoutMinutes = 2;
 export const EXTERNAL_INTENT_GRACE_MS = 3 * 60_000;
@@ -9,11 +9,13 @@ export const BIOMETRIC_TIMEOUT_OPTIONS: readonly {
 }[] = [
   { value: 0, label: 'Ngay lập tức' },
   { value: 2, label: 'Sau 2 phút' },
+  { value: 5, label: 'Sau 5 phút' },
   { value: 15, label: 'Sau 15 phút' },
 ];
 
 export function normalizeBiometricTimeout(raw: unknown): BiometricTimeoutMinutes {
   if (raw === 0 || raw === '0') return 0;
+  if (raw === 5 || raw === '5') return 5;
   if (raw === 15 || raw === '15') return 15;
   return DEFAULT_BIOMETRIC_TIMEOUT_MINUTES;
 }

@@ -19,11 +19,13 @@ function fakeJwt(expSeconds) {
   return `${header}.${payload}.sig`;
 }
 
-test('normalizeBiometricTimeout supports 0, 2, 15 and defaults unknown values to 2', () => {
+test('normalizeBiometricTimeout supports 0, 2, 5, 15 and defaults unknown values to 2', () => {
   assert.equal(normalizeBiometricTimeout(0), 0);
   assert.equal(normalizeBiometricTimeout('0'), 0);
   assert.equal(normalizeBiometricTimeout(2), 2);
   assert.equal(normalizeBiometricTimeout('2'), 2);
+  assert.equal(normalizeBiometricTimeout(5), 5);
+  assert.equal(normalizeBiometricTimeout('5'), 5);
   assert.equal(normalizeBiometricTimeout(15), 15);
   assert.equal(normalizeBiometricTimeout('15'), 15);
   assert.equal(normalizeBiometricTimeout(null), 2);
@@ -32,6 +34,9 @@ test('normalizeBiometricTimeout supports 0, 2, 15 and defaults unknown values to
 
 test('shouldAutoLockOnResume respects timeout windows and external intent suppression', () => {
   const t0 = 1_700_000_000_000;
+  const five = { hiddenAtMs: t0, timeoutMinutes: 5, suppressedUntilMs: 0 };
+  assert.equal(shouldAutoLockOnResume({ ...five, nowMs: t0 + 299_999 }), false);
+  assert.equal(shouldAutoLockOnResume({ ...five, nowMs: t0 + 300_000 }), true);
 
   assert.equal(
     shouldAutoLockOnResume({ hiddenAtMs: t0, nowMs: t0 + 1000, timeoutMinutes: 0, suppressedUntilMs: 0 }),

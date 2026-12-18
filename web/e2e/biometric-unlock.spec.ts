@@ -286,11 +286,15 @@ test('Android enrollment in configuration, timeout selection, automatic unlock a
   expect(timeoutHeight).toBeGreaterThanOrEqual(44);
   await expect(timeoutGroup.getByRole('button', { name: 'Sau 2 phút' })).toHaveAttribute('aria-pressed', 'true');
   const rows = await timeoutGroup.getByRole('button').evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
+  expect(rows).toHaveLength(4);
   expect(new Set(rows).size).toBe(1);
   await timeoutGroup.getByRole('button', { name: 'Ngay lập tức' }).click();
   expect(await page.evaluate(() => window.localStorage.getItem('billbox_biometric_timeout_min'))).toBe('0');
   await timeoutGroup.getByRole('button', { name: 'Sau 2 phút' }).click();
   expect(await page.evaluate(() => window.localStorage.getItem('billbox_biometric_timeout_min'))).toBe('2');
+
+  await timeoutGroup.getByRole('button', { name: 'Sau 5 phút', exact: true }).click();
+  expect(await page.evaluate(() => window.localStorage.getItem('billbox_biometric_timeout_min'))).toBe('5');
 
   await config.click();
   await page.locator('details summary', { hasText: 'Cập nhật ứng dụng' }).click();
