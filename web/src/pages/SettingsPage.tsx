@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Category, HealthResponse, TransactionType, User } from '../types/api';
+import type { Category, HealthResponse, User } from '../types/api';
 import {
   ApiError,
-  createCategory,
-  deleteCategory,
   canConfigureServer,
   DEFAULT_NATIVE_API_BASE_URL,
   USB_DEBUG_API_BASE_URL,
@@ -11,7 +9,6 @@ import {
   getApiBaseUrl,
   getHealth,
   setApiBaseUrl,
-  updateCategory,
 } from '../lib/api';
 import {
   checkForAppUpdate,
@@ -32,38 +29,22 @@ import {
 import { getInitials } from '../lib/format';
 import { parseReminderTime } from '../lib/reminderTime';
 import { SettingsGroup, ReminderTimeFields } from '../components/SettingsLayout';
+import { CategorySettingsPanel } from '../components/CategorySettingsPanel';
 import { AISettingsPanel } from '../components/AISettingsPanel';
 import { SettingsSurface } from '../components/SettingsSurface';
 import { AdminSettings } from './AdminSettings';
 import './SettingsPage.css';
 import {
-  AlertIcon,
   BellIcon,
   CheckIcon,
-  CloseIcon,
   DownloadIcon,
-  EditIcon,
   FingerprintIcon,
   LogOutIcon,
-  PlusIcon,
   RefreshIcon,
   ServerIcon,
   SettingsShieldIcon,
   ChevronRightIcon,
-  LedgerIcon,
-  TrashIcon,
 } from '../components/Icons';
-
-const COLOR_PRESETS = [
-  '#C23C26',
-  '#0D6B4A',
-  '#2F52C4',
-  '#7A5C9A',
-  '#D97706',
-  '#B8264A',
-  '#0F766E',
-  '#475569',
-];
 
 interface SettingsPageProps {
   user: User;
@@ -98,19 +79,6 @@ export default function SettingsPage({
   onLogout,
   onNotify,
 }: SettingsPageProps) {
-  // Add category form
-  const [catName, setCatName] = useState('');
-  const [catType, setCatType] = useState<TransactionType>('expense');
-  const [catColor, setCatColor] = useState('#0F766E');
-  const [catBusy, setCatBusy] = useState(false);
-  const [catError, setCatError] = useState<string | null>(null);
-
-  // Inline edit category
-  const [editingCatId, setEditingCatId] = useState<string | null>(null);
-  const [editCatName, setEditCatName] = useState('');
-  const [editCatColor, setEditCatColor] = useState('#0F766E');
-  const [confirmDeleteCatId, setConfirmDeleteCatId] = useState<string | null>(null);
-
   // Health refresh
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [healthError, setHealthError] = useState<string | null>(null);
@@ -309,84 +277,6 @@ export default function SettingsPage({
     }
   };
 
-  const handleAddCategory = async (e: FormEvent) => {
-    e.preventDefault();
-    setCatError(null);
-    const trimmed = catName.trim();
-    if (!trimmed) {
-      setCatError('Vui lòng nhập tên danh mục.');
-      return;
-    }
-
-    setCatBusy(true);
-    try {
-      await createCategory({
-        name: trimmed,
-        type: catType,
-        icon: '',
-        color: catColor,
-      });
-      setCatName('');
-      await onCategoriesChange();
-      onNotify('success', `Đã thêm danh mục "${trimmed}".`);
-    } catch (err) {
-      setCatError(err instanceof ApiError ? err.message : 'Không thể tạo danh mục.');
-    } finally {
-      setCatBusy(false);
-    }
-  };
-
-  const startEditCategory = (cat: Category) => {
-    setEditingCatId(cat.id);
-    setEditCatName(cat.name);
-    setEditCatColor(cat.color || '#8C7AA3');
-    setConfirmDeleteCatId(null);
-    setCatError(null);
-  };
-
-  const handleSaveCategory = async (catId: string) => {
-    const trimmed = editCatName.trim();
-    if (!trimmed) {
-      setCatError('Tên danh mục không được để trống.');
-      return;
-    }
-    setCatBusy(true);
-    setCatError(null);
-    try {
-      await updateCategory(catId, { name: trimmed, color: editCatColor });
-      setEditingCatId(null);
-      await onCategoriesChange();
-      onNotify('success', `Đã cập nhật danh mục "${trimmed}".`);
-    } catch (err) {
-      setCatError(err instanceof ApiError ? err.message : 'Không thể cập nhật danh mục.');
-    } finally {
-      setCatBusy(false);
-    }
-  };
-
-  const handleDeleteCategory = async (cat: Category) => {
-    if (confirmDeleteCatId !== cat.id) {
-      setConfirmDeleteCatId(cat.id);
-      setEditingCatId(null);
-      return;
-    }
-    setCatBusy(true);
-    setCatError(null);
-    try {
-      await deleteCategory(cat.id);
-      setConfirmDeleteCatId(null);
-      await onCategoriesChange();
-      onNotify(
-        'info',
-        `Đã xóa danh mục "${cat.name}". Giao dịch cũ giữ trạng thái Chưa phân loại.`,
-      );
-    } catch (err) {
-      setCatError(err instanceof ApiError ? err.message : 'Không thể xóa danh mục.');
-    } finally {
-      setCatBusy(false);
-    }
-  };
-
   const restoreAdminFocus = useRef(false);
   const focusAdminTrigger = useCallback((button: HTMLButtonElement | null) => {
     if (button && restoreAdminFocus.current) {
@@ -542,218 +432,11 @@ export default function SettingsPage({
       </form>
     ),
     categories: (
-      <SettingsGroup title="Danh mục cá nhân" value={categories.length + ' danh mục'} icon={<LedgerIcon />}>
-        <p className="text-sm text-muted">Khi xóa danh mục, giao dịch cũ chuyển về Chưa phân loại.</p>
-        {catError && (
-          <div
-            role="alert"
-            className="flex items-start gap-2 rounded-[14px] bg-[#F7E6EA] px-3.5 py-3 text-[13.5px] font-semibold text-[#A8475B]"
-          >
-            <AlertIcon size={17} className="mt-0.5 shrink-0" />
-            <span>{catError}</span>
-          </div>
-        )}
-
-        {/* Add Category Form */}
-        <form onSubmit={(e) => void handleAddCategory(e)} className="flex flex-col gap-3" noValidate>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              aria-label="Tên danh mục mới"
-              placeholder="Tên danh mục mới (vd: Cà phê, Điện nước...)"
-              className="bb-input min-w-[180px] flex-1"
-              value={catName}
-              onChange={(e) => setCatName(e.target.value)}
-              maxLength={60}
-              disabled={catBusy}
-              required
-            />
-            <select
-              aria-label="Loại danh mục"
-              value={catType}
-              onChange={(e) => setCatType(e.target.value as TransactionType)}
-              disabled={catBusy}
-              className="min-h-[44px] rounded-[12px] border border-[#DDD2C3] bg-[#FFFFFF] px-3 py-2 text-[14px] font-semibold text-[#3A3142]"
-            >
-              <option value="expense">Chi</option>
-              <option value="income">Thu</option>
-            </select>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[13px] font-semibold text-[#4E4557]">Màu chấm:</span>
-              {COLOR_PRESETS.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  aria-label={`Chọn màu ${hex}`}
-                  onClick={() => setCatColor(hex)}
-                  className={`flex h-7 w-7 items-center justify-center rounded-full border transition cursor-pointer ${
-                    catColor.toUpperCase() === hex.toUpperCase()
-                      ? 'border-[#3A3142] ring-2 ring-[#B0574C]/40'
-                      : 'border-[#DDD2C3]'
-                  }`}
-                  style={{ backgroundColor: '#FFFFFF' }}
-                >
-                  <span
-                    className="inline-block h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: hex }}
-                  />
-                </button>
-              ))}
-              <input
-                type="color"
-                aria-label="Chọn màu tùy chỉnh"
-                value={catColor}
-                onChange={(e) => setCatColor(e.target.value)}
-                className="h-8 w-9 cursor-pointer rounded-[8px] border border-[#DDD2C3] bg-[#FFFFFF] p-0.5"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={catBusy}
-              className="bb-btn-primary min-h-[40px] px-4 py-2 text-[13.5px]"
-            >
-              <PlusIcon size={15} />
-              <span>Thêm danh mục</span>
-            </button>
-          </div>
-        </form>
-
-        {/* Category List */}
-        <div className="flex flex-col gap-2">
-          {categories.length === 0 ? (
-            <div className="rounded-[14px] bg-[#F5F0E8] px-4 py-6 text-center text-[14px] text-[#6B6175]">
-              Bạn chưa có danh mục nào.
-            </div>
-          ) : (
-            categories.map((cat) => {
-              const isEditing = editingCatId === cat.id;
-              const isConfirmDelete = confirmDeleteCatId === cat.id;
-
-              if (isEditing) {
-                return (
-                  <div
-                    key={cat.id}
-                    className="flex flex-wrap items-center gap-2 rounded-[14px] border border-[#DDD2C3] bg-[#F5F0E8] p-3"
-                  >
-                    <input
-                      type="color"
-                      aria-label="Sửa màu danh mục"
-                      value={editCatColor}
-                      onChange={(e) => setEditCatColor(e.target.value)}
-                      className="h-9 w-10 shrink-0 cursor-pointer rounded-[8px] border border-[#DDD2C3] bg-[#FFFFFF] p-0.5"
-                    />
-                    <input
-                      type="text"
-                      aria-label="Sửa tên danh mục"
-                      value={editCatName}
-                      onChange={(e) => setEditCatName(e.target.value)}
-                      maxLength={60}
-                      className="bb-input min-w-[140px] flex-1 py-1.5"
-                      disabled={catBusy}
-                    />
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveCategory(cat.id)}
-                        disabled={catBusy}
-                        className="bb-btn-primary min-h-[36px] px-3.5 py-1.5 text-[13px]"
-                      >
-                        <CheckIcon size={14} />
-                        <span>Lưu</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingCatId(null)}
-                        disabled={catBusy}
-                        aria-label="Hủy sửa"
-                        className="bb-btn-secondary min-h-[36px] px-3 py-1.5 text-[13px]"
-                      >
-                        <CloseIcon size={14} />
-                      </button>
-                    </div>
-                  </div>
-                );
-              }
-
-              return (
-                <div
-                  key={cat.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#EAE2D6] bg-[#F5F0E8] px-3.5 py-2.5"
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span
-                      className="inline-block h-2 w-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: cat.color || '#8C7AA3' }}
-                      aria-hidden="true"
-                    />
-                    <strong className="truncate text-[14.5px] font-bold text-[#3A3142]">
-                      {cat.name}
-                    </strong>
-                    <span
-                      className={`inline-flex shrink-0 rounded-full px-2 py-0.5 text-[12px] font-bold ${
-                        cat.type === 'income'
-                          ? 'bg-[#E2F0E8] text-[#2F7559]'
-                          : 'bg-[#FFFFFF] text-[#4E4557]'
-                      }`}
-                    >
-                      {cat.type === 'income' ? 'Thu' : 'Chi'}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    {isConfirmDelete ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteCategory(cat)}
-                          disabled={catBusy}
-                          className="bb-btn-danger min-h-[34px] px-3 py-1 text-[12.5px]"
-                        >
-                          Xóa ngay
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteCatId(null)}
-                          disabled={catBusy}
-                          className="bb-btn-secondary min-h-[34px] px-3 py-1 text-[12.5px]"
-                        >
-                          Hủy
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => startEditCategory(cat)}
-                          disabled={catBusy}
-                          aria-label={`Sửa danh mục ${cat.name}`}
-                          className="flex h-9 w-9 items-center justify-center rounded-full border border-[#EAE2D6] bg-[#FFFFFF] text-[#4E4557] hover:border-[#DDD2C3] hover:text-[#3A3142] cursor-pointer"
-                        >
-                          <EditIcon size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteCategory(cat)}
-                          disabled={catBusy}
-                          aria-label={`Xóa danh mục ${cat.name}`}
-                          className="flex h-9 w-9 items-center justify-center rounded-full border border-[#EAE2D6] bg-[#FFFFFF] text-[#A8475B] hover:bg-[#F7E6EA] cursor-pointer"
-                        >
-                          <TrashIcon size={15} />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-
-      </SettingsGroup>
+      <CategorySettingsPanel
+        categories={categories}
+        onCategoriesChange={onCategoriesChange}
+        onNotify={onNotify}
+      />
     ),
     ai: user.role === 'admin' && <AISettingsPanel onNotify={onNotify} />,
     connection: (

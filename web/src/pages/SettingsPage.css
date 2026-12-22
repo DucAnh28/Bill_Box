@@ -30,3 +30,50 @@
 .settings-back { margin: -5px 0 0 -8px; }
 .settings-page :is(input,button,summary,select):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 @media (min-width: 768px) { .settings-page { padding: 24px; gap: 14px; } }
+
+.settings-group:has(.category-tabs) { container-type: inline-size; }
+.settings-group[open]:has(.category-tabs) .settings-group-label strong { font: 700 21px/1.2 var(--font-display); }
+.settings-group[open]:has(.category-tabs) .settings-group-label small { display: none; }
+.category-tabs { display: flex; padding: 4px; gap: 4px; margin-block: 4px; background: var(--bb-surface-muted); border-radius: 999px; }
+.category-tabs button { display: flex; flex: 1; align-items: center; justify-content: center; gap: 9px; min-height: 44px; border-radius: 999px; color: var(--bb-muted); font-weight: 600; cursor: pointer; }
+.category-tabs button:hover { background: var(--bb-border); }
+.category-tabs button[aria-pressed=true] { color: var(--bb-ink); font-weight: 700; background: var(--bb-sun); box-shadow: var(--bb-shadow-btn-secondary); }
+.category-tabs span { padding: 2px 6px; min-width: 23px; border-radius: 999px; background: #fffc; font-size: 12px; font-weight: 700; }
+.category-layout { display: grid; gap: 20px; align-items: start; }
+.category-layout > * { min-width: 0; }
+.category-layout h3 { font: 700 18px/1.35 var(--font-display); margin-bottom: 5px; }
+.category-name { display: grid; gap: 6px; color: var(--bb-ink-2); font-size: 13.5px; font-weight: 600; }
+.category-name input { padding-left: 36px; height: 48px; font-size: 15px; font-weight: 400; }
+.category-dot { display: block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.category-name .category-dot { position: absolute; left: 15px; top: 20px; }
+.category-colors { display: grid; grid-template-columns: repeat(7, 1fr); margin-block: 7px 10px; justify-items: center; }
+.category-colors :is(button,label) { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; cursor: pointer; }
+.category-colors button:hover, .category-colors button[aria-expanded=true] { background: var(--bb-surface-muted); }
+.category-colors button span { display: grid; place-items: center; border-radius: 50%; width: 24px; height: 24px; color: white; }
+.category-colors button[aria-pressed=true] span { outline: 2px solid; outline-offset: 3px; }
+.category-custom { position: relative; }
+.category-custom::before { content: ''; width: 24px; height: 24px; border-radius: 50%; background: conic-gradient(#C23C26,#F1D592,#0D6B4A,#2F52C4,#7A5C9A,#C23C26); }
+.category-custom span { position: absolute; width: 16px; height: 16px; border-radius: 50%; background: white; }
+.category-custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+.category-custom[data-selected=true]::before { outline: 2px solid var(--bb-ink); outline-offset: 3px; }
+.category-custom:focus-within { outline: 2px solid var(--bb-accent); }
+.category-tabs button:disabled, .category-colors button:disabled { opacity: .6; cursor: not-allowed; }
+.category-layout section { border-top: 1px solid var(--bb-border); padding-top: 15px; }
+.category-layout li { display: flex; align-items: center; min-height: 52px; padding-left: 5px; }
+.category-layout li + li { border-top: 1px solid var(--bb-border); }
+.category-layout strong { flex: 1; font-weight: 600; margin-left: 12px; overflow-wrap: anywhere; }
+.category-layout li button { flex: none; width: 44px; height: 44px; color: var(--bb-muted); }
+.category-layout li button:last-child { color: var(--bb-expense); }
+.category-layout li button:last-child:hover { background: var(--bb-expense-soft); }
+.category-delete { margin: auto auto 0; padding: 22px 22px calc(22px + env(safe-area-inset-bottom)); border-radius: 26px 26px 0 0; width: 100%; max-width: 420px; background: white; color: var(--bb-ink); }
+.category-delete::backdrop { background: rgb(58 49 66 / 45%); }
+.category-delete h2 { font: 700 21px/1.25 var(--font-display); overflow-wrap: anywhere; }
+@container (width < 340px) {
+  .category-colors { grid-template-columns: repeat(4, 1fr); }
+}
+@container (min-width: 690px) {
+  .category-tabs { width: 340px; }
+  .category-layout { grid-template-columns: 1fr 1fr; }
+  .category-layout section { border-top: none; padding-top: 0; padding-left: 20px; border-left: 1px solid var(--bb-border); }
+  .category-delete { margin: auto; border-radius: 24px; }
+}
